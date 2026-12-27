@@ -327,17 +327,17 @@ export function resolveActiveModelView(detail, activeModelIds) {
   let rmse1d = mods[0].rmse_1d;
 
   let memberMape1d = null;
-  if (k > 1 && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.length) {
+  if (k > 1 && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.some(Number)) {
     // A blend has no cross-validation record, so it and its members are scored on the same last 30 days
     const act = detail.oos_actual_30d;
-    const mape = (pred) => {
-      const e = act.flatMap((a, i) => (Number(a) ? [Math.abs((a - pred[i]) / a)] : []));
-      return (e.reduce((x, y) => x + y, 0) / Math.max(1, e.length)) * 100;
-    };
+    // Every metric uses the same days: a missing or zero rate is not an observation
+    const days = act.flatMap((a, i) => (Number(a) ? [i] : []));
+    const mean = (f) => days.reduce((x, i) => x + f(i), 0) / days.length;
+    const mape = (pred) => mean((i) => Math.abs((act[i] - pred[i]) / act[i])) * 100;
     const p1 = avgArr((m) => m.oos_pred_1d);
     mape1d = Number(mape(p1).toFixed(4));
     mape30d = Number(mape(avgArr((m) => m.oos_pred_30d)).toFixed(3));
-    rmse1d = Number(Math.sqrt(act.reduce((x, a, i) => x + (a - p1[i]) ** 2, 0) / act.length).toFixed(detail.digits >= 4 ? 5 : 3));
+    rmse1d = Number(Math.sqrt(mean((i) => (act[i] - p1[i]) ** 2)).toFixed(detail.digits >= 4 ? 5 : 3));
     memberMape1d = mods.map((m) => ({ name: m.short_name, mape: Number(mape(m.oos_pred_1d).toFixed(4)) }));
   }
 
