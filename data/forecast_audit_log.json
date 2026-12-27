@@ -410,7 +410,7 @@
     },
     {
       "origin_date": "2026-12-25",
-      "created_utc": "2026-12-26T07:57:01Z",
+      "created_utc": "2026-12-27T07:57:16Z",
       "forecasts": {
         "ARS": {
           "spot_origin": 1630.14,
@@ -504,9 +504,9 @@
           "spot_origin": 18422.17,
           "model_id": "gjr_garch",
           "model_label": "GJR-GARCH",
-          "fc_5d": 18457.35,
-          "fc_15d": 18525.47,
-          "fc_30d": 18628.12,
+          "fc_5d": 18457.55,
+          "fc_15d": 18526.08,
+          "fc_30d": 18629.35,
           "date_5d": "2027-01-01",
           "date_15d": "2027-01-15",
           "date_30d": "2027-02-05"
