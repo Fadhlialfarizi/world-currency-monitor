@@ -203,21 +203,13 @@ cv_reg <- if (file.exists("data/cv_registry.json")) {
 }
 cv_curr_map <- if (!is.null(cv_reg) && !is.null(cv_reg$currencies)) cv_reg$currencies else list()
 
-# Load / persist Phase I parameter lock registry (re-estimates weekly or on structural break!)
+# Stored Phase I models, one per currency (see monitor_phase2 for when they are renewed)
 p1_path <- "data/spc_phase1_registry.json"
 p1_reg  <- if (file.exists(p1_path)) {
   tryCatch(fromJSON(p1_path, simplifyVector = FALSE), error = function(e) list(calibrated_on = "", params = list()))
 } else {
   list(calibrated_on = "", params = list())
 }
-# Weekly recalibration trigger: Sunday/Monday or >= 7 days since last Phase I lock or missing
-days_since_cal <- if (!is.null(p1_reg$calibrated_on) && nzchar(p1_reg$calibrated_on)) {
-  as.integer(as.Date(latest_date_chr) - as.Date(p1_reg$calibrated_on))
-} else {
-  999L
-}
-force_p1_recal <- is.na(days_since_cal) || (days_since_cal >= 7L)
-
 n_workers <- min(8L, max(1L, parallel::detectCores(logical = FALSE) - 1L))
 if (is.na(n_workers) || n_workers < 1L) n_workers <- min(4L, max(1L, parallel::detectCores() - 1L))
 
@@ -606,52 +598,38 @@ model_one_currency <- function(code) {
     }
     params_list[[length(params_list) + 1L]] <- list(name = "student_df",   estimate = gi$df_student, se = NA, z = NA, p_value = gi$shape_p)
 
-    raw_std_fit <- c(0, spc_garch_obj$z)
     sig_fit_pct <- c(spc_garch_obj$sigma[1] * 100, spc_garch_obj$sigma * 100)
     vol_fc_pct  <- round(spc_garch_obj$sig_fc * 100, 3)
-    res_fit_exp <- c(0, spc_garch_obj$res_raw)
-    nu_use      <- gi$df_student
     lb_p        <- tryCatch(Box.test(spc_garch_obj$z, lag = lb_lag, type = "Ljung-Box", fitdf = p_g + q_g)$p.value, error = function(e) lb_p_pre)
     arch_p      <- gi$arch_p_after
-    scale_lbl   <- if (gi$model_type == "gjrGARCH") "GJR-GARCH-t Standardized Residual (Phase I/II)" else "GARCH-t Standardized Residual (Phase I/II)"
-    res_dig     <- 5L
     fitted_fit  <- c(y_fit[1], y_fit[1:(n_fit - 1L)] * exp(spc_garch_obj$r_fit))
   } else {
-    raw_std_fit <- res_innov
     sig_fit_pct <- sapply(seq_len(n_fit), function(i) {
       if (i < 5L) return(sd(ret_fit[1:min(20L, length(ret_fit))]) * 100)
       sd(ret_fit[max(1L, i - 20L):(i - 1L)]) * 100
     })
     vol_fc_pct  <- rep(round(tail(sig_fit_pct, 1L), 3), 30L)
-    res_fit_exp <- res_innov
-    nu_use      <- NA_real_
     lb_p        <- lb_p_pre
     arch_p      <- arch_p_pre
-    scale_lbl   <- if (use_log) "Log-Innovation Residual (Phase I/II)" else "Nominal Residual (Phase I/II)"
-    res_dig     <- if (use_log) 5L else max(2L, dig)
     fitted_fit  <- as.numeric(fitted(fit_arima))
   }
 
-  # Phase I / Phase II Parameter Estimation (Locked baseline unless weekly recal or break!)
-  p1_res <- estimate_phase1_params(raw_std_fit, phase2_len = 60L, is_garch_std = garch_used, nu = nu_use)
-  saved_p1 <- p1_reg$params[[code]]
-  p1_locked_used <- FALSE
-  if (!force_p1_recal && !brk_info$regime_change && !is.null(saved_p1) &&
-      identical(saved_p1$is_garch_std, garch_used) && is.finite(saved_p1$sigma) && saved_p1$sigma > 1e-10) {
-    # Re-use locked Phase I center & scale!
-    z_fit <- (raw_std_fit - saved_p1$cl) / saved_p1$sigma
-    z_fit[!is.finite(z_fit)] <- 0
-    if (!garch_used) z_fit[seq_len(min(burn, n_fit))] <- 0
-    lim_ft <- list(
-      fattail_warn = saved_p1$fattail_warn, fattail_crit = saved_p1$fattail_crit,
-      excess_kurt  = saved_p1$excess_kurt,  fat_tail_adj = saved_p1$fat_tail_adj
-    )
-    p1_locked_used <- TRUE
-  } else {
-    z_fit  <- p1_res$z
-    if (!garch_used) z_fit[seq_len(min(burn, n_fit))] <- 0
-    lim_ft <- p1_res$limits
-  }
+  # The models above are refitted daily for forecasting. The chart uses its own stored
+  # Phase I model, so Phase II residuals are one-step-ahead errors.
+  fit_dates <- dates_chr[fit_start:n_days]
+  mon <- monitor_phase2(y_fit, fit_dates, lock = p1_reg$params[[code]],
+                        break_date = if (fit_start > 1L) dates_chr[fit_start] else "",
+                        prefer = if (identical(vol_cv_win, "gjr_garch")) "gjrGARCH" else "sGARCH")
+  p1_res      <- mon$est
+  z_fit       <- p1_res$z
+  lim_ft      <- p1_res$limits
+  spc_garch   <- mon$lock$model$type != "arima"
+  nu_use      <- as.numeric(mon$lock$model$nu %||% NA)
+  res_fit_exp <- mon$raw
+  res_dig     <- if (spc_garch || isTRUE(mon$lock$model$use_log)) 5L else max(2L, dig)
+  scale_lbl   <- switch(mon$lock$model$type, gjrGARCH = "GJR-GARCH-t Standardized Residual (Phase I/II)",
+                        sGARCH = "GARCH-t Standardized Residual (Phase I/II)",
+                        if (isTRUE(mon$lock$model$use_log)) "Log-Innovation Residual (Phase I/II)" else "Nominal Residual (Phase I/II)")
 
   # Align back to full n_days length for consistent frontend charting (pre-break padded cleanly)
   pad_left <- fit_start - 1L
@@ -660,7 +638,7 @@ model_one_currency <- function(code) {
   res_export_full <- pad_vec(res_fit_exp, 0)
   sigma_pct_full  <- pad_vec(sig_fit_pct, sig_fit_pct[1L])
   fitted_full     <- if (pad_left > 0L) c(y_full[1:pad_left], fitted_fit) else fitted_fit
-  p1_end_date     <- dates_chr[min(n_days, pad_left + p1_res$phase1_end)]
+  p1_end_date     <- dates_chr[min(n_days, pad_left + mon$p1_n)]
 
   # 11. Quad SPC Monitors (Target ARL0 ~ 370) + Nelson Rules 1-4
   warn_lim_use <- lim_ft$fattail_warn
@@ -806,13 +784,6 @@ model_one_currency <- function(code) {
     )
   } else NULL
 
-  # Compact Phase I lock snapshot to save
-  p1_lock_out <- list(
-    is_garch_std = garch_used, cl = safe_round(p1_res$cl, 6), sigma = safe_round(p1_res$sigma, 6),
-    fattail_warn = lim_ft$fattail_warn, fattail_crit = lim_ft$fattail_crit,
-    excess_kurt  = lim_ft$excess_kurt,  fat_tail_adj = lim_ft$fat_tail_adj
-  )
-
   sum_item <- list(
     code = code, name = c_name, region = c_reg, regime = "active",
     regime_label = reg_info$regime_label, is_managed = reg_info$is_managed,
@@ -875,9 +846,10 @@ model_one_currency <- function(code) {
       white_noise_pass = wn_pass, normality_pass = norm_pass, homoscedastic_pass = homo_pass, pass_count = diag_cnt
     ),
     spc = list(
-      scale_label = scale_lbl, is_garch_std = garch_used,
+      scale_label = scale_lbl, is_garch_std = spc_garch,
+      phase2_mode = "one_step_ahead", phase1_fit_end = mon$lock$phase1_end, phase2_alarms = mon$alarms,
       phase1_end_date = p1_end_date, phase1_n = p1_res$phase1_n, phase1_trimmed = p1_res$trimmed_n,
-      phase1_locked = p1_locked_used,
+      phase1_locked = mon$reused,
       cl = safe_round(p1_res$cl, res_dig), sigma_mr = safe_round(p1_res$sigma_mr, res_dig),
       sigma_sd = safe_round(p1_res$sigma_sd, res_dig),
       ucl_2s = round(warn_lim_use, 3), lcl_2s = round(-warn_lim_use, 3),
@@ -954,7 +926,7 @@ model_one_currency <- function(code) {
     code = code, regime = "active", summary = sum_item, detail = det_obj,
     z_full = z_vec_full, ret_full = ret_full, p_val = p_val_now,
     is_2s = abs(latest_z) > warn_lim_use, is_3s = abs(latest_z) > crit_lim_use,
-    p1_lock = p1_lock_out, audit_fc = audit_snap,
+    p1_lock = mon$lock, audit_fc = audit_snap,
     meta_flags = list(
       garch_used = garch_used,
       gjr_sig = has_gjr && is.finite(gjr_res$info$gamma1_p) && gjr_res$info$gamma1_p < 0.05,
@@ -1025,14 +997,11 @@ staging_dir <- if (is_subset_run) "docs/data/.staging_subset" else "docs/data/.s
 unlink(staging_dir, recursive = TRUE, force = TRUE)
 dir.create(file.path(staging_dir, "currencies"), recursive = TRUE, showWarnings = FALSE)
 
-# Persist Phase I locks (when recalibrated)
-if (!is_subset_run && force_p1_recal) {
-  new_p1_params <- list()
-  for (cd in codes) {
-    if (!is.null(results_list[[cd]]$p1_lock)) new_p1_params[[cd]] <- results_list[[cd]]$p1_lock
-  }
-  p1_out <- list(schema_version = SCHEMA_VERSION, calibrated_on = latest_date_chr, params = new_p1_params)
-  write_json(p1_out, paste0(p1_path, ".tmp"), auto_unbox = TRUE, na = "null", digits = 5)
+# Persist Phase I models
+if (!is_subset_run) {
+  p1_out <- list(schema_version = SCHEMA_VERSION, calibrated_on = latest_date_chr,
+                 params = merge_phase1_locks(p1_reg$params, results_list))
+  write_json(p1_out, paste0(p1_path, ".tmp"), auto_unbox = TRUE, na = "null", digits = NA)
   file.rename(paste0(p1_path, ".tmp"), p1_path)
 }
 
