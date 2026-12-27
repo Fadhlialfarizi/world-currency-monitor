@@ -207,6 +207,17 @@ filter_phase1_model <- function(y, model, p1_n) {
   list(std = e, raw = e)
 }
 
+# Registry for the next run. A currency without a lock today (pegged, or missing from the
+# feed) keeps its stored one; monitor_phase2 decides later whether that is still usable.
+merge_phase1_locks <- function(stored, results) {
+  if (is.null(stored)) stored <- list()
+  for (cd in names(results)) {
+    lock <- results[[cd]]$p1_lock
+    if (!is.null(lock)) stored[[cd]] <- lock
+  }
+  stored
+}
+
 # Reuse the stored Phase I model, or calibrate a new one. Phase II runs from about 60
 # to 90 sessions: shorter would recalibrate on the days being judged, longer would judge
 # them by an old model. A new structural break also starts over.

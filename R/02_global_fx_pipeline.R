@@ -999,11 +999,8 @@ dir.create(file.path(staging_dir, "currencies"), recursive = TRUE, showWarnings 
 
 # Persist Phase I models
 if (!is_subset_run) {
-  new_p1_params <- list()
-  for (cd in codes) {
-    if (!is.null(results_list[[cd]]$p1_lock)) new_p1_params[[cd]] <- results_list[[cd]]$p1_lock
-  }
-  p1_out <- list(schema_version = SCHEMA_VERSION, calibrated_on = latest_date_chr, params = new_p1_params)
+  p1_out <- list(schema_version = SCHEMA_VERSION, calibrated_on = latest_date_chr,
+                 params = merge_phase1_locks(p1_reg$params, results_list))
   write_json(p1_out, paste0(p1_path, ".tmp"), auto_unbox = TRUE, na = "null", digits = NA)
   file.rename(paste0(p1_path, ".tmp"), p1_path)
 }

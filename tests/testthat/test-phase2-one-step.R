@@ -59,3 +59,14 @@ test_that("one devaluation alarms on its day, not for months after it", {
   expect_gt(abs(m$est$z[371]), m$est$limits$fattail_crit)
   expect_lte(m$alarms$crit, 5)
 })
+
+test_that("a currency without a lock today keeps its stored Phase I model", {
+  lock <- monitor_phase2(y[1:370], days[1:370])$lock
+  stored <- list(AAA = lock, BBB = lock, CCC = lock)
+  renewed <- modifyList(lock, list(phase1_end = days[320]))
+  # AAA is modelled today, BBB is pegged today, CCC is missing from the feed
+  reg <- merge_phase1_locks(stored, list(AAA = list(p1_lock = renewed), BBB = list(p1_lock = NULL)))
+  expect_identical(reg, list(AAA = renewed, BBB = lock, CCC = lock))
+  expect_true(monitor_phase2(y[1:390], days[1:390], lock = reg$CCC)$reused)
+  expect_length(merge_phase1_locks(NULL, list(AAA = list(p1_lock = NULL))), 0)
+})
