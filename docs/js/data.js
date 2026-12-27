@@ -291,7 +291,7 @@ export const BASE_CURRENCIES = {
   GBP: { code: 'GBP', symbol: '£', name: 'British Pound' }
 };
 
-export const MODEL_ORDER = ['arima', 'garch', 'gjr_garch', 'ets', 'theta', 'kfas'];
+export const MODEL_ORDER = ['arima', 'garch', 'gjr_garch', 'ets', 'theta', 'kfas', 'ensemble', 'naive'];
 
 /**
  * Combines 1 or more selected models (equal-weight blend) and computes exact
@@ -326,22 +326,19 @@ export function resolveActiveModelView(detail, activeModelIds) {
   let mape30d = mods[0].mape_30d;
   let rmse1d = mods[0].rmse_1d;
 
-  if (k > 1 && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.length) {
+  let memberMape1d = null;
+  if (k > 1 && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.some(Number)) {
+    // A blend has no cross-validation record, so it and its members are scored on the same last 30 days
     const act = detail.oos_actual_30d;
+    // Every metric uses the same days: a missing or zero rate is not an observation
+    const days = act.flatMap((a, i) => (Number(a) ? [i] : []));
+    const mean = (f) => days.reduce((x, i) => x + f(i), 0) / days.length;
+    const mape = (pred) => mean((i) => Math.abs((act[i] - pred[i]) / act[i])) * 100;
     const p1 = avgArr((m) => m.oos_pred_1d);
-    const p30 = avgArr((m) => m.oos_pred_30d);
-    let s1 = 0, s30 = 0, sq = 0;
-    const n = Math.min(act.length, p1.length);
-    for (let i = 0; i < n; i++) {
-      const a = Number(act[i]);
-      if (!a) continue;
-      s1 += Math.abs((a - p1[i]) / a);
-      s30 += Math.abs((a - p30[i]) / a);
-      sq += Math.pow(a - p1[i], 2);
-    }
-    mape1d = Number(((s1 / Math.max(1, n)) * 100).toFixed(4));
-    mape30d = Number(((s30 / Math.max(1, n)) * 100).toFixed(3));
-    rmse1d = Number(Math.sqrt(sq / Math.max(1, n)).toFixed(detail.digits >= 4 ? 5 : 3));
+    mape1d = Number(mape(p1).toFixed(4));
+    mape30d = Number(mape(avgArr((m) => m.oos_pred_30d)).toFixed(3));
+    rmse1d = Number(Math.sqrt(mean((i) => (act[i] - p1[i]) ** 2)).toFixed(detail.digits >= 4 ? 5 : 3));
+    memberMape1d = mods.map((m) => ({ name: m.short_name, mape: Number(mape(m.oos_pred_1d).toFixed(4)) }));
   }
 
   const label = k === 1
@@ -360,6 +357,7 @@ export function resolveActiveModelView(detail, activeModelIds) {
     mape1d,
     mape30d,
     rmse1d,
+    memberMape1d,
     fc
   };
 }
@@ -382,35 +380,33 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
   const spotCross = isSelf ? 1 : (detail.spot / bSpot);
   const digits = spotCross >= 1000 ? 2 : spotCross >= 10 ? 4 : spotCross >= 0.1 ? 5 : 6;
 
-  // Build converted forecast for every model in detail.models
-  const convModels = {};
-  if (detail.models) {
-    for (const [id, m] of Object.entries(detail.models)) {
-      convModels[id] = {
-        ...m,
-        fc: {
-          point: divArr(m.fc.point, baseFc),
-          lo80:  divArr(m.fc.lo80, baseFc),
-          hi80:  divArr(m.fc.hi80, baseFc),
-          lo95:  divArr(m.fc.lo95, baseFc),
-          hi95:  divArr(m.fc.hi95, baseFc)
-        }
-      };
-    }
-  }
-
-  const invBand = (fcObj) => {
-    if (!fcObj || !Array.isArray(fcObj.point)) return fcObj;
-    const inv = (arr) => arr.map((v) => (Number(v) > 0 ? 1 / Number(v) : 0));
+  const crossActual = divArr(detail.series.actual, baseHist);
+  // Band width of the cross rate: take the wider-moving leg's band and scale it, on the log
+  // scale, by how much the cross itself moves. Assumes the last year's ratio holds ahead.
+  const dailySd = (y) => {
+    const r = y.slice(-251).flatMap((v, i, a) => (i && v > 0 && a[i - 1] > 0 ? [Math.log(v / a[i - 1])] : []));
+    const mu = r.reduce((x, v) => x + v, 0) / (r.length || 1);
+    return Math.sqrt(r.reduce((x, v) => x + (v - mu) ** 2, 0) / Math.max(1, r.length - 1));
+  };
+  const sdQuote = dailySd(detail.series.actual);
+  const sdBase = dailySd(baseHist);
+  const useBase = sdBase > sdQuote;
+  const widen = dailySd(crossActual) / (Math.max(sdQuote, sdBase) || 1);
+  const crossFc = (f) => {
+    const point = divArr(f.point, baseFc);
+    if (isSelf) return { ...f, point, lo80: point, hi80: point, lo95: point, hi95: point };
+    const ref = useBase ? baseDetail.forecast : f;
+    // a high base rate means a low cross rate, so the base's upper edge gives the lower one
+    const edge = (side) => point.map((p, i) => p * Math.pow(useBase ? ref.point[i] / ref[side][i] : ref[side][i] / ref.point[i], widen));
     return {
-      ...fcObj,
-      point: inv(fcObj.point),
-      lo80: inv(fcObj.hi80),
-      hi80: inv(fcObj.lo80),
-      lo95: inv(fcObj.hi95),
-      hi95: inv(fcObj.lo95)
+      ...f, point,
+      lo80: edge(useBase ? 'hi80' : 'lo80'), hi80: edge(useBase ? 'lo80' : 'hi80'),
+      lo95: edge(useBase ? 'hi95' : 'lo95'), hi95: edge(useBase ? 'lo95' : 'hi95')
     };
   };
+
+  const convModels = {};
+  for (const [id, m] of Object.entries(detail.models || {})) convModels[id] = { ...m, fc: crossFc(m.fc) };
 
   return {
     baseCode,
@@ -423,24 +419,13 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
       models: convModels,
       series: {
         ...detail.series,
-        actual: divArr(detail.series.actual, baseHist),
+        actual: crossActual,
         fitted: divArr(detail.series.fitted, baseHist)
       },
       forecast: {
-        ...detail.forecast,
-        point: divArr(detail.forecast.point, baseFc),
-        lo80:  divArr(detail.forecast.lo80, baseFc),
-        hi80:  divArr(detail.forecast.hi80, baseFc),
-        lo95:  divArr(detail.forecast.lo95, baseFc),
-        hi95:  divArr(detail.forecast.hi95, baseFc),
+        ...crossFc(detail.forecast),
         rw_drift: divArr(detail.forecast.rw_drift, baseFc),
-        conformal: detail.forecast.conformal ? {
-          point: divArr(detail.forecast.conformal.point, baseFc),
-          lo80:  divArr(detail.forecast.conformal.lo80, baseFc),
-          hi80:  divArr(detail.forecast.conformal.hi80, baseFc),
-          lo95:  divArr(detail.forecast.conformal.lo95, baseFc),
-          hi95:  divArr(detail.forecast.conformal.hi95, baseFc)
-        } : null
+        conformal: detail.forecast.conformal?.point ? crossFc(detail.forecast.conformal) : null
       }
     }
   };

@@ -642,7 +642,16 @@ run_currency_rolling_cv <- function(y, n_origins = 60L, horizons = c(1L, 5L, 10L
   }
 
   # Compute Conformal Prediction Radii for the winning candidate (and for Naive baseline)
-  conf_best <- compute_conformal_radii(actual_mat - store[[best_cand]]$pt, horizons = horizons)
+  conf_best  <- compute_conformal_radii(actual_mat - store[[best_cand]]$pt, horizons = horizons)
+  conf_naive <- compute_conformal_radii(e_naive, horizons = horizons)
+  pack_conformal <- function(cf) list(
+    rad80_30  = signif(cf$rad80_30, 5),
+    rad95_30  = signif(cf$rad95_30, 5),
+    cov80_oos = round(cf$cov80_oos * 100, 1),
+    cov95_oos = round(cf$cov95_oos * 100, 1),
+    avg_cov80 = round(cf$avg_cov80 * 100, 1),
+    avg_cov95 = round(cf$avg_cov95 * 100, 1)
+  )
 
   list(
     n_origins          = n_orig,
@@ -659,13 +668,7 @@ run_currency_rolling_cv <- function(y, n_origins = 60L, horizons = c(1L, 5L, 10L
     recommended_model  = if (dm_beats) best_cand else "naive",
     recommended_active = best_cand,
     metrics            = metrics_by_model,
-    conformal = list(
-      rad80_30  = signif(conf_best$rad80_30, 5),
-      rad95_30  = signif(conf_best$rad95_30, 5),
-      cov80_oos = round(conf_best$cov80_oos * 100, 1),
-      cov95_oos = round(conf_best$cov95_oos * 100, 1),
-      avg_cov80 = round(conf_best$avg_cov80 * 100, 1),
-      avg_cov95 = round(conf_best$avg_cov95 * 100, 1)
-    )
+    conformal          = pack_conformal(conf_best),
+    conformal_naive    = pack_conformal(conf_naive)
   )
 }

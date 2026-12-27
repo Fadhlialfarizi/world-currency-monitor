@@ -15,7 +15,7 @@ import {
   buildNarratives,
   describeDriver,
   resolveActiveModelView
-} from './data.js?v=10';
+} from './data.js?v=11';
 import { renderSparklineSvg, COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=10';
 
 export const el = (id) => document.getElementById(id);
@@ -101,9 +101,9 @@ export function renderKpisAndBriefing(summary, enriched) {
   animateCountUp(el('kpi-today-ooc'), oocToday);
   if (el('kpi-today-sub')) {
     const fdr = m.fdr_q10_alerts ?? 0;
-    el('kpi-today-sub').textContent = fdr > 0
-      ? `${fdr} confirmed unusual move${fdr > 1 ? 's' : ''} · ${m.expected_2s_alerts ?? '—'} typical by chance`
-      : `0 confirmed shocks · ${m.expected_2s_alerts ?? '—'} typical by chance`;
+    const typ = m.typical_2s_alerts;
+    const usual = typ?.high !== undefined ? `${typ.low} to ${typ.high} on most days` : `${m.expected_2s_alerts ?? '—'} if currencies moved independently`;
+    el('kpi-today-sub').textContent = `${fdr} confirmed · ${usual}`;
   }
 
   const moodVal = el('kpi-mood-val');
@@ -378,7 +378,7 @@ export function renderModelStudio(d, state, activeView) {
   }
 
   const recId = d.recommended_model;
-  const friendlyChipName = { arima: 'ARIMA', garch: 'GARCH', gjr_garch: 'GJR-GARCH', ets: 'ETS', theta: 'Theta', kfas: 'State-Space' };
+  const friendlyChipName = { arima: 'ARIMA', garch: 'GARCH', gjr_garch: 'GJR-GARCH', ets: 'ETS', theta: 'Theta', kfas: 'State-Space', ensemble: 'Ensemble', naive: 'Naive' };
   chipsEl.innerHTML = MODEL_ORDER.map((id) => {
     const m = d.models[id];
     if (!m || m.available === false) return '';
@@ -403,7 +403,7 @@ export function renderModelStudio(d, state, activeView) {
       ${activeView.isCombined ? '<span class="micro-tag" style="margin-left:6px;">Combined Blend</span>' : ''}
     </div>
     <div class="mono" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
-      <span>1d Error: <strong>${activeView.mape1d}%</strong></span>
+      <span>1d Error${activeView.memberMape1d ? ', last 30 days' : ''}: <strong>${activeView.mape1d}%</strong>${activeView.memberMape1d ? ` (${activeView.memberMape1d.map((x) => `${x.name} ${x.mape}%`).join(', ')})` : ''}</span>
       <span>30d Target: <strong>${fmtNum(fcEnd, d.digits)}</strong> (${fmtPct(fcDelta)})</span>
       ${!activeView.isRecommended && recMod ? `<button type="button" id="btn-use-recommended" class="btn btn--subtle btn--sm" style="min-height:26px;padding:0.15rem 0.55rem;font-size:0.72rem;">★ Use Recommended</button>` : ''}
     </div>
@@ -520,6 +520,70 @@ export function renderSpotlight(d, geo, state, activeView) {
 }
 
 /* ---------- Minimalist Sticky Tables & Live Audit Log ---------- */
+/** Rows of the backtest table: every available model, then the two baselines, which are always shown. */
+export function backtestRows(d, activeView) {
+  const bt = d.backtest;
+  const rowsBt = [];
+  const hasNaive = Boolean(d.models?.naive && d.models.naive.available !== false);
+  if (activeView && activeView.isCombined) {
+    rowsBt.push(`
+      <tr class="row-highlight">
+        <td class="cell-strong">${activeView.shortLabel} <span class="code-tag" style="margin-left:4px;">Active Blend</span></td>
+        <td class="num">—</td>
+        <td class="num cell-strong">${activeView.mape1d}%</td>
+        <td class="num cell-strong">${activeView.mape30d}%</td>
+        <td class="num">—</td>
+        <td class="num cell-strong" style="color:var(--status-safe);">Live Blend</td>
+      </tr>`);
+  }
+
+  if (d.models) {
+    for (const id of MODEL_ORDER) {
+      const m = d.models[id];
+      if (!m || m.available === false) continue;
+      const isRec = id === d.recommended_model;
+      const isAct = activeView && !activeView.isCombined && activeView.ids[0] === id;
+      const cm = bt.cv_metrics && bt.cv_metrics[id] ? bt.cv_metrics[id] : null;
+      const mDmSig = cm ? Boolean(cm.dm_sig_h1 || cm.dm_sig_h5) : false;
+      const covStr = (m.cov_80 !== undefined && m.cov_80 !== null) ? `${m.cov_80}% / ${m.cov_95}%` : '—';
+      rowsBt.push(`
+        <tr class="${isAct ? 'row-highlight' : ''}">
+          <td class="${isAct || isRec ? 'cell-strong' : ''}">
+            ${m.name}
+            ${isRec ? '<span class="status-badge status-badge--safe" style="margin-left:6px;">★ CV Best</span>' : ''}
+          </td>
+          <td class="num">${m.mase_1d ?? '—'}</td>
+          <td class="num ${isAct || isRec ? 'cell-strong' : ''}">${m.mape_1d}%</td>
+          <td class="num">${m.mape_30d}%</td>
+          <td class="num">${covStr}</td>
+          <td class="num" style="color:${mDmSig ? 'var(--status-safe)' : 'var(--text-muted)'};">${id === 'naive' ? 'Mandatory Baseline' : mDmSig ? 'Beats Baseline (DM)' : 'Equiv. to Baseline'}</td>
+        </tr>`);
+    }
+  }
+  const cmRwd = bt.cv_metrics && bt.cv_metrics.drift ? bt.cv_metrics.drift : null;
+  const cmNai = bt.cv_metrics && bt.cv_metrics.naive ? bt.cv_metrics.naive : null;
+  rowsBt.push(
+    `<tr>
+      <td>Random Walk with Drift</td>
+      <td class="num">${cmRwd ? cmRwd.mase_1d : '—'}</td>
+      <td class="num">${bt.rwd_mape}%</td>
+      <td class="num">${bt.mape_30d_rwd ?? '—'}%</td>
+      <td class="num">${cmRwd ? `${cmRwd.cov_80_avg}% / ${cmRwd.cov_95_avg}%` : '—'}</td>
+      <td class="num" style="color:var(--text-muted);">Mandatory Baseline</td>
+    </tr>`,
+    // the loop above already drew naive when it is available
+    hasNaive ? '' : `<tr>
+      <td>Naive (Random Walk)</td>
+      <td class="num">${cmNai ? cmNai.mase_1d : '—'}</td>
+      <td class="num">${bt.naive_mape}%</td>
+      <td class="num">${bt.mape_30d_naive ?? '—'}%</td>
+      <td class="num">${cmNai ? `${cmNai.cov_80_avg}% / ${cmNai.cov_95_avg}%` : '—'}</td>
+      <td class="num" style="color:var(--text-muted);">Mandatory Baseline</td>
+    </tr>`
+  );
+  return rowsBt.join('');
+}
+
 export function renderTables(d, fcTableMode, activeView, auditLog) {
   const evs = d.spc.events || [];
   el('tab-ooc-badge').textContent = evs.length;
@@ -644,63 +708,7 @@ export function renderTables(d, fcTableMode, activeView, auditLog) {
       <div class="mini-card__desc">How often actual rates stayed inside calibrated bands</div>
     </div>`;
 
-  const rowsBt = [];
-  if (activeView && activeView.isCombined) {
-    rowsBt.push(`
-      <tr class="row-highlight">
-        <td class="cell-strong">${activeView.shortLabel} <span class="code-tag" style="margin-left:4px;">Active Blend</span></td>
-        <td class="num">—</td>
-        <td class="num cell-strong">${activeView.mape1d}%</td>
-        <td class="num cell-strong">${activeView.mape30d}%</td>
-        <td class="num">—</td>
-        <td class="num cell-strong" style="color:var(--status-safe);">Live Blend</td>
-      </tr>`);
-  }
-
-  if (d.models) {
-    for (const id of MODEL_ORDER) {
-      const m = d.models[id];
-      if (!m || m.available === false) continue;
-      const isRec = id === d.recommended_model;
-      const isAct = activeView && !activeView.isCombined && activeView.ids[0] === id;
-      const cm = bt.cv_metrics && bt.cv_metrics[id] ? bt.cv_metrics[id] : null;
-      const mDmSig = cm ? Boolean(cm.dm_sig_h1 || cm.dm_sig_h5) : false;
-      const covStr = (m.cov_80 !== undefined && m.cov_80 !== null) ? `${m.cov_80}% / ${m.cov_95}%` : '—';
-      rowsBt.push(`
-        <tr class="${isAct ? 'row-highlight' : ''}">
-          <td class="${isAct || isRec ? 'cell-strong' : ''}">
-            ${m.name}
-            ${isRec ? '<span class="status-badge status-badge--safe" style="margin-left:6px;">★ CV Best</span>' : ''}
-          </td>
-          <td class="num">${m.mase_1d ?? '—'}</td>
-          <td class="num ${isAct || isRec ? 'cell-strong' : ''}">${m.mape_1d}%</td>
-          <td class="num">${m.mape_30d}%</td>
-          <td class="num">${covStr}</td>
-          <td class="num" style="color:${mDmSig ? 'var(--status-safe)' : 'var(--text-muted)'};">${mDmSig ? 'Beats Baseline (DM)' : 'Equiv. to Baseline'}</td>
-        </tr>`);
-    }
-  }
-  const cmRwd = bt.cv_metrics && bt.cv_metrics.drift ? bt.cv_metrics.drift : null;
-  const cmNai = bt.cv_metrics && bt.cv_metrics.naive ? bt.cv_metrics.naive : null;
-  rowsBt.push(
-    `<tr>
-      <td>Random Walk with Drift</td>
-      <td class="num">${cmRwd ? cmRwd.mase_1d : '—'}</td>
-      <td class="num">${bt.rwd_mape}%</td>
-      <td class="num">${bt.mape_30d_rwd ?? '—'}%</td>
-      <td class="num">${cmRwd ? `${cmRwd.cov_80_avg}% / ${cmRwd.cov_95_avg}%` : '—'}</td>
-      <td class="num" style="color:var(--text-muted);">Mandatory Baseline</td>
-    </tr>`,
-    `<tr>
-      <td>Naive (Random Walk)</td>
-      <td class="num">${cmNai ? cmNai.mase_1d : '—'}</td>
-      <td class="num">${bt.naive_mape}%</td>
-      <td class="num">${bt.mape_30d_naive ?? '—'}%</td>
-      <td class="num">${cmNai ? `${cmNai.cov_80_avg}% / ${cmNai.cov_95_avg}%` : '—'}</td>
-      <td class="num" style="color:var(--text-muted);">Mandatory Baseline</td>
-    </tr>`
-  );
-  el('backtest-table-body').innerHTML = rowsBt.join('');
+  el('backtest-table-body').innerHTML = backtestRows(d, activeView);
 
   // Live Forecast Audit Log Table
   const auditBody = el('audit-log-body');
@@ -716,7 +724,7 @@ export function renderTables(d, fcTableMode, activeView, auditLog) {
           <td>${r.model}</td>
           <td class="num">${r.fc_5d} <span style="color:var(--text-muted);font-size:0.7rem;">(${r.target_5d})</span></td>
           <td class="num">${r.fc_30d} <span style="color:var(--text-muted);font-size:0.7rem;">(${r.target_30d})</span></td>
-          <td><span class="status-badge ${r.status.includes('Verified') ? 'status-badge--safe' : 'status-badge--fixed'}">${r.status}${r.ape_5d !== null ? ` · ${r.ape_5d}%` : ''}</span></td>
+          <td><span class="status-badge ${r.status.includes('Verified') ? 'status-badge--safe' : 'status-badge--fixed'}">${r.status}${Number.isFinite(r.ape_5d) ? ` · ${r.ape_5d}%` : ''}${Number.isFinite(r.naive_ape_5d) ? ` (last rate ${r.naive_ape_5d}%)` : ''}</span></td>
         </tr>`).join('');
   }
 

@@ -42,6 +42,7 @@ source("R/lib/cv_engine.R")
 source("R/lib/spc_engine.R")
 source("R/lib/global_factors.R")
 source("R/lib/schema_validate.R")
+source("R/lib/audit_log.R")
 
 args <- commandArgs(trailingOnly = TRUE)
 subset_arg <- grep("^--subset=", args, value = TRUE)
@@ -560,8 +561,11 @@ model_one_currency <- function(code) {
   cm_kfas  <- get_cv_m("kfas",      pred_kfas_1s,  pred_kfas_30)
   cm_naive <- get_cv_m("naive",     pred_naive_1s, pred_naive_30)
   cm_drift <- get_cv_m("drift",     pred_rwd_1s,   pred_rwd_30)
-  cm_ens   <- get_cv_m("ensemble",  0.25 * (pred_arima_1s + pred_ets_1s + pred_theta_1s + pred_kfas_1s),
-                                    0.25 * (pred_arima_30 + pred_ets_30 + pred_theta_30 + pred_kfas_30))
+  pred_ens_1s <- pred_arima_1s + pred_ets_1s + pred_theta_1s + pred_kfas_1s + if (has_gjr) go2$p1 else 0
+  pred_ens_30 <- pred_arima_30 + pred_ets_30 + pred_theta_30 + pred_kfas_30 + if (has_gjr) go2$p30 else 0
+  pred_ens_1s <- pred_ens_1s / length(ens_fcs)
+  pred_ens_30 <- pred_ens_30 / length(ens_fcs)
+  cm_ens   <- get_cv_m("ensemble",  pred_ens_1s, pred_ens_30)
 
   # Evidence-Based Selection from 60-origin CV + Honest DM Gate
   dm_beats         <- if (!is.null(cv_entry)) isTRUE(cv_entry$dm_beats_baseline) else FALSE
@@ -571,9 +575,8 @@ model_one_currency <- function(code) {
   if (rec_active_raw == "garch" && !has_sgarch) rec_active_raw <- "arima"
   if (rec_active_raw == "gjr_garch" && !has_gjr) rec_active_raw <- if (has_sgarch) "garch" else "arima"
   if (rec_active_raw == "kfas" && !has_kfas) rec_active_raw <- "arima"
-  if (rec_active_raw == "ensemble") rec_active_raw <- "arima"
-  # If DM did not pass and fallback is naive, expose naive as honest recommendation while keeping active models selectable
-  rec_id <- if (dm_beats) rec_active_raw else rec_active_raw
+  # No significant gain over the baselines: recommend the last rate. Every model stays selectable.
+  rec_id <- if (dm_beats) rec_active_raw else "naive"
 
   # 10. Volatility Backbone & Phase I / Phase II SPC Engine
   vol_sig <- (!is.na(arch_p_pre) && arch_p_pre < 0.05) || (is.finite(kurt_pre) && kurt_pre > 1.5)
@@ -751,16 +754,35 @@ model_one_currency <- function(code) {
       cov_80 = cm_kfas$cov_80, cov_95 = cm_kfas$cov_95,
       oos_pred_1d = round(pred_kfas_1s, dig), oos_pred_30d = round(pred_kfas_30, dig),
       fc = sanitize_fc(fc_kfas, dig)
+    ),
+    ensemble = list(
+      id = "ensemble", name = "Equal-Weight Ensemble", short_name = "Ensemble",
+      label = "Equal-weight ensemble", available = TRUE,
+      mape_1d = cm_ens$mape_1d, mape_30d = cm_ens$mape_30d, rmse_1d = cm_ens$rmse_1d,
+      mae_1d = cm_ens$mae_1d, mase_1d = cm_ens$mase_1d, mase_avg = cm_ens$mase_avg,
+      cov_80 = cm_ens$cov_80, cov_95 = cm_ens$cov_95,
+      oos_pred_1d = round(pred_ens_1s, dig), oos_pred_30d = round(pred_ens_30, dig),
+      fc = sanitize_fc(fc_ens, dig)
+    ),
+    naive = list(
+      id = "naive", name = "Naive (last rate)", short_name = "Naive", label = "Naive (last rate)", available = TRUE,
+      mape_1d = cm_naive$mape_1d, mape_30d = cm_naive$mape_30d, rmse_1d = cm_naive$rmse_1d,
+      mae_1d = cm_naive$mae_1d, mase_1d = cm_naive$mase_1d, mase_avg = cm_naive$mase_avg,
+      cov_80 = cm_naive$cov_80, cov_95 = cm_naive$cov_95,
+      oos_pred_1d = round(pred_naive_1s, dig), oos_pred_30d = round(pred_naive_30, dig),
+      fc = sanitize_fc(fc_naive, dig)
     )
   )
 
   best_mod <- models_pack[[rec_id]]
   fc_best  <- best_mod$fc
   # Conformal calibrated bands anchored around best_mod$fc$point
+  # Radii are measured on one model's errors, so they are only used for that model
   conf_fc <- NULL
-  if (!is.null(cv_entry) && !is.null(cv_entry$conformal) && length(cv_entry$conformal$rad80_30) == 30L) {
-    r8 <- as.numeric(cv_entry$conformal$rad80_30)
-    r9 <- as.numeric(cv_entry$conformal$rad95_30)
+  conf_src <- if (rec_id == "naive") cv_entry$conformal_naive else if (identical(rec_id, cv_entry$best_candidate)) cv_entry$conformal else NULL
+  if (length(conf_src$rad80_30) == 30L) {
+    r8 <- as.numeric(conf_src$rad80_30)
+    r9 <- as.numeric(conf_src$rad95_30)
     if (all(is.finite(r8)) && all(is.finite(r9))) {
       conf_fc <- sanitize_fc(list(
         point = fc_best$point,
@@ -834,7 +856,7 @@ model_one_currency <- function(code) {
       long_memory = list(d_ret = d_ret, sig_ret = sig_d_ret, d_vol = d_vol, sig_vol = sig_d_vol),
       fit_date = latest_date_chr,
       fit_window_days = n_fit,
-      note = sprintf("CV-selected candidate: %s (%s; 60-origin MASE=%.3f, 1d MAPE=%.3f%%).",
+      note = sprintf("Recommended: %s (%s; 60-origin MASE=%.3f, 1d MAPE=%.3f%%).",
                      best_mod$name, baseline_verdict, best_mod$mase_1d, best_mod$mape_1d)
     ),
     diagnostics = list(
@@ -894,7 +916,7 @@ model_one_currency <- function(code) {
       baseline_verdict = baseline_verdict,
       rmse_vs_rwd_pct = safe_round(rmse_imp, 2),
       cv_metrics      = if (!is.null(cv_entry)) cv_entry$metrics else NULL,
-      conformal       = if (!is.null(cv_entry)) cv_entry$conformal else NULL
+      conformal       = conf_src
     ),
     series = list(
       dates        = dates_chr,
@@ -966,6 +988,7 @@ if (length(act_codes) >= 5L) {
     z_mat = z_mat, ret_mat = ret_mat, dates_chr = dates_chr,
     latest_z_vec = latest_z_vec, p_vals_vec = p_vals_vec,
     is_2s_vec = is_2s_vec, is_3s_vec = is_3s_vec,
+    warn_vec = vapply(act_codes, function(cd) act_res[[cd]]$detail$spc$fattail_warn, numeric(1)),
     meta_lookup = meta$currencies, n_clusters = 6L
   )
 
@@ -1060,27 +1083,9 @@ if (!is_subset_run && length(audit_today_fc) > 0L) {
   write_json(audit_log, audit_path, auto_unbox = TRUE, na = "null", pretty = TRUE)
 }
 
-date_lookup <- setNames(seq_len(n_days), dates_chr)
-audit_rows <- list()
-for (snap in rev(audit_log$snapshots)) {
-  for (cd in names(snap$forecasts)) {
-    f <- snap$forecasts[[cd]]
-    if (!(cd %in% names(clean$series))) next
-    yv <- clean$series[[cd]]
-    row_5d  <- if (!is.null(f$date_5d)  && f$date_5d  %in% names(date_lookup)) yv[date_lookup[[f$date_5d]]]  else NA_real_
-    row_30d <- if (!is.null(f$date_30d) && f$date_30d %in% names(date_lookup)) yv[date_lookup[[f$date_30d]]] else NA_real_
-    ape_5d  <- if (is.finite(row_5d)  && row_5d > 0)  round(abs((row_5d  - f$fc_5d)  / row_5d)  * 100, 3) else NA_real_
-    ape_30d <- if (is.finite(row_30d) && row_30d > 0) round(abs((row_30d - f$fc_30d) / row_30d) * 100, 3) else NA_real_
-    audit_rows[[length(audit_rows) + 1L]] <- list(
-      origin_date = snap$origin_date, code = cd, model = f$model_label, spot_origin = f$spot_origin,
-      target_5d = f$date_5d, fc_5d = f$fc_5d, actual_5d = safe_round(row_5d, 4), ape_5d = ape_5d,
-      target_30d = f$date_30d, fc_30d = f$fc_30d, actual_30d = safe_round(row_30d, 4), ape_30d = ape_30d,
-      status = if (is.finite(ape_30d)) "30d Verified" else if (is.finite(ape_5d)) "5d Verified" else "Tracking Live"
-    )
-  }
-}
+audit_rows <- build_audit_rows(audit_log$snapshots, clean$series, dates_chr)
 write_json(list(schema_version = SCHEMA_VERSION, updated_at = meta$updated_at_utc,
-                total_snapshots = length(audit_log$snapshots), records = head(audit_rows, 80L)),
+                total_snapshots = length(audit_log$snapshots), records = audit_rows),
            file.path(staging_dir, "audit_log.json"), auto_unbox = TRUE, na = "null", digits = 4)
 
 # Build Master Summary JSON
@@ -1089,7 +1094,7 @@ n_active   <- length(act_res)
 n_pegged   <- length(results_list) - n_active
 count_flag <- function(nm) sum(vapply(act_res, function(r) isTRUE(r$meta_flags[[nm]]), logical(1)))
 
-rec_counts <- list(arima = 0L, garch = 0L, gjr_garch = 0L, ets = 0L, theta = 0L, kfas = 0L)
+rec_counts <- list(arima = 0L, garch = 0L, gjr_garch = 0L, ets = 0L, theta = 0L, kfas = 0L, ensemble = 0L, naive = 0L)
 for (r in act_res) {
   rid <- r$meta_flags$rec_id
   if (rid %in% names(rec_counts)) rec_counts[[rid]] <- rec_counts[[rid]] + 1L
@@ -1128,6 +1133,7 @@ summary_obj <- list(
     today_action_alerts   = n_act_today,
     expected_2s_alerts    = if (!is.null(mt_meta)) mt_meta$expected_2s else round(n_active * 0.0455, 2),
     expected_3s_alerts    = if (!is.null(mt_meta)) mt_meta$expected_3s else round(n_active * 0.0027, 2),
+    typical_2s_alerts     = if (!is.null(mt_meta)) mt_meta$typical_2s else NULL,
     fdr_q10_alerts        = if (!is.null(mt_meta)) mt_meta$fdr_q10_count else 0L,
     fdr_q05_alerts        = if (!is.null(mt_meta)) mt_meta$fdr_q05_count else 0L,
     recent_5d_alerts      = count_flag("ooc_5d"),

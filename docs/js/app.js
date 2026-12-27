@@ -21,7 +21,7 @@ import {
   resolveActiveModelView,
   convertDetailToBase,
   invertDetailQuote
-} from './data.js?v=10';
+} from './data.js?v=11';
 import { createEditorialGlobe } from './globe.js?v=29';
 import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=18';
 import {
@@ -36,7 +36,7 @@ import {
   renderSimulator,
   renderTables,
   renderComparisonUI
-} from './ui.js?v=29';
+} from './ui.js?v=30';
 import { icon } from './icons.js';
 
 const state = {
