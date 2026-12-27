@@ -10,7 +10,7 @@
 
 compute_global_factors <- function(z_mat, ret_mat, dates_chr, latest_z_vec,
                                    p_vals_vec, is_2s_vec, is_3s_vec,
-                                   meta_lookup = list(), n_clusters = 6L) {
+                                   meta_lookup = list(), n_clusters = 6L, warn_vec = NULL) {
   codes <- colnames(z_mat)
   n_act <- length(codes)
   n_t   <- nrow(z_mat)
@@ -35,7 +35,18 @@ compute_global_factors <- function(z_mat, ret_mat, dates_chr, latest_z_vec,
   binom_p <- tryCatch(binom.test(obs_2s, n_act, p = 0.0455, alternative = "greater")$p.value,
                       error = function(e) 1.0)
 
+  # Currencies move together, so alarm days cluster and the binomial count above is
+  # only a reference. The history of daily counts shows what a normal day looks like.
+  typical_2s <- NULL
+  if (!is.null(warn_vec)) {
+    past <- abs(z_mat[max(1L, n_t - 250L):(n_t - 1L), , drop = FALSE])
+    cnt <- rowSums(sweep(past, 2, warn_vec, ">"), na.rm = TRUE)
+    q <- quantile(cnt, c(0.05, 0.5, 0.95), type = 1, names = FALSE)
+    typical_2s <- list(low = q[1L], median = q[2L], high = q[3L], days = length(cnt))
+  }
+
   multiple_testing <- list(
+    typical_2s        = typical_2s,
     n_active          = n_act,
     observed_2s       = as.integer(obs_2s),
     expected_2s       = exp_2s,

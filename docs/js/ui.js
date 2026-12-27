@@ -15,7 +15,7 @@ import {
   buildNarratives,
   describeDriver,
   resolveActiveModelView
-} from './data.js?v=10';
+} from './data.js?v=11';
 import { renderSparklineSvg, COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=10';
 
 export const el = (id) => document.getElementById(id);
@@ -101,9 +101,9 @@ export function renderKpisAndBriefing(summary, enriched) {
   animateCountUp(el('kpi-today-ooc'), oocToday);
   if (el('kpi-today-sub')) {
     const fdr = m.fdr_q10_alerts ?? 0;
-    el('kpi-today-sub').textContent = fdr > 0
-      ? `${fdr} confirmed unusual move${fdr > 1 ? 's' : ''} · ${m.expected_2s_alerts ?? '—'} typical by chance`
-      : `0 confirmed shocks · ${m.expected_2s_alerts ?? '—'} typical by chance`;
+    const typ = m.typical_2s_alerts;
+    const usual = typ?.high !== undefined ? `${typ.low} to ${typ.high} on most days` : `${m.expected_2s_alerts ?? '—'} if currencies moved independently`;
+    el('kpi-today-sub').textContent = `${fdr} confirmed · ${usual}`;
   }
 
   const moodVal = el('kpi-mood-val');
@@ -378,7 +378,7 @@ export function renderModelStudio(d, state, activeView) {
   }
 
   const recId = d.recommended_model;
-  const friendlyChipName = { arima: 'ARIMA', garch: 'GARCH', gjr_garch: 'GJR-GARCH', ets: 'ETS', theta: 'Theta', kfas: 'State-Space' };
+  const friendlyChipName = { arima: 'ARIMA', garch: 'GARCH', gjr_garch: 'GJR-GARCH', ets: 'ETS', theta: 'Theta', kfas: 'State-Space', ensemble: 'Ensemble', naive: 'Naive' };
   chipsEl.innerHTML = MODEL_ORDER.map((id) => {
     const m = d.models[id];
     if (!m || m.available === false) return '';
@@ -403,7 +403,7 @@ export function renderModelStudio(d, state, activeView) {
       ${activeView.isCombined ? '<span class="micro-tag" style="margin-left:6px;">Combined Blend</span>' : ''}
     </div>
     <div class="mono" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
-      <span>1d Error: <strong>${activeView.mape1d}%</strong></span>
+      <span>1d Error${activeView.memberMape1d ? ', last 30 days' : ''}: <strong>${activeView.mape1d}%</strong>${activeView.memberMape1d ? ` (${activeView.memberMape1d.map((x) => `${x.name} ${x.mape}%`).join(', ')})` : ''}</span>
       <span>30d Target: <strong>${fmtNum(fcEnd, d.digits)}</strong> (${fmtPct(fcDelta)})</span>
       ${!activeView.isRecommended && recMod ? `<button type="button" id="btn-use-recommended" class="btn btn--subtle btn--sm" style="min-height:26px;padding:0.15rem 0.55rem;font-size:0.72rem;">★ Use Recommended</button>` : ''}
     </div>
@@ -676,7 +676,7 @@ export function renderTables(d, fcTableMode, activeView, auditLog) {
           <td class="num ${isAct || isRec ? 'cell-strong' : ''}">${m.mape_1d}%</td>
           <td class="num">${m.mape_30d}%</td>
           <td class="num">${covStr}</td>
-          <td class="num" style="color:${mDmSig ? 'var(--status-safe)' : 'var(--text-muted)'};">${mDmSig ? 'Beats Baseline (DM)' : 'Equiv. to Baseline'}</td>
+          <td class="num" style="color:${mDmSig ? 'var(--status-safe)' : 'var(--text-muted)'};">${id === 'naive' ? 'Mandatory Baseline' : mDmSig ? 'Beats Baseline (DM)' : 'Equiv. to Baseline'}</td>
         </tr>`);
     }
   }
@@ -691,7 +691,7 @@ export function renderTables(d, fcTableMode, activeView, auditLog) {
       <td class="num">${cmRwd ? `${cmRwd.cov_80_avg}% / ${cmRwd.cov_95_avg}%` : '—'}</td>
       <td class="num" style="color:var(--text-muted);">Mandatory Baseline</td>
     </tr>`,
-    `<tr>
+    d.models?.naive ? '' : `<tr>
       <td>Naive (Random Walk)</td>
       <td class="num">${cmNai ? cmNai.mase_1d : '—'}</td>
       <td class="num">${bt.naive_mape}%</td>
@@ -716,7 +716,7 @@ export function renderTables(d, fcTableMode, activeView, auditLog) {
           <td>${r.model}</td>
           <td class="num">${r.fc_5d} <span style="color:var(--text-muted);font-size:0.7rem;">(${r.target_5d})</span></td>
           <td class="num">${r.fc_30d} <span style="color:var(--text-muted);font-size:0.7rem;">(${r.target_30d})</span></td>
-          <td><span class="status-badge ${r.status.includes('Verified') ? 'status-badge--safe' : 'status-badge--fixed'}">${r.status}${r.ape_5d !== null ? ` · ${r.ape_5d}%` : ''}</span></td>
+          <td><span class="status-badge ${r.status.includes('Verified') ? 'status-badge--safe' : 'status-badge--fixed'}">${r.status}${Number.isFinite(r.ape_5d) ? ` · ${r.ape_5d}%` : ''}${Number.isFinite(r.naive_ape_5d) ? ` (last rate ${r.naive_ape_5d}%)` : ''}</span></td>
         </tr>`).join('');
   }
 
