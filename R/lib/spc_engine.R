@@ -62,14 +62,18 @@ compute_fattail_limits <- function(z_phase1, nu = NA_real_) {
   )
 }
 
+`%||%` <- function(a, b) if (is.null(a)) b else a # base R has this from 4.4
+
 # ---------- Phase I Clean Baseline Estimation ----------
 # Separates Phase I (clean baseline before final phase2_len days) from Phase II.
 # Performs 1-pass trimming of extreme |z| > 3.5 shocks in Phase I so baseline
 # location & scale are not inflated by past crises.
-estimate_phase1_params <- function(res_vec, phase2_len = 60L, is_garch_std = FALSE, nu = NA_real_) {
-  n <- length(res_vec)
-  p2_len <- min(as.integer(phase2_len), max(20L, floor(n * 0.25)))
-  p1_end <- max(30L, n - p2_len)
+phase1_length <- function(n, phase2_len = 60L) {
+  max(30L, n - min(as.integer(phase2_len), max(20L, floor(n * 0.25))))
+}
+
+estimate_phase1_params <- function(res_vec, phase2_len = 60L, is_garch_std = FALSE, nu = NA_real_,
+                                   p1_end = phase1_length(length(res_vec), phase2_len)) {
 
   r_p1 <- res_vec[1:p1_end]
   r_p1 <- r_p1[is.finite(r_p1)]
@@ -139,6 +143,100 @@ estimate_phase1_params <- function(res_vec, phase2_len = 60L, is_garch_std = FAL
     z            = z_all,
     limits       = lim
   )
+}
+
+# ---------- Phase I Model: fitted once, then only filtered ----------
+# The model behind the chart sees Phase I data only. Its coefficients are stored and
+# later days are filtered through them, so every Phase II residual is a true
+# one-step-ahead error. Fallback order: preferred GARCH, the other GARCH, ARIMA.
+garch_spec_for <- function(type, p, q, fixed = list()) {
+  rugarch::ugarchspec(
+    variance.model = list(model = type, garchOrder = c(1, 1)),
+    mean.model = list(armaOrder = c(p, q), include.mean = TRUE),
+    distribution.model = "std", fixed.pars = fixed
+  )
+}
+
+fit_phase1_model <- function(y1, prefer = "sGARCH") {
+  lam <- tryCatch(forecast::BoxCox.lambda(ts(y1), lower = 0, upper = 1), error = function(e) 1)
+  use_log <- is.finite(lam) && lam < 0.35
+  z1 <- if (use_log) log(y1) else y1
+  fit <- tryCatch(
+    # Only recent moves may enter the forecast (d = 1, AR terms): a fixed mean or a moving
+    # average near -1 would keep alarming for months after a single devaluation
+    forecast::auto.arima(ts(z1), stepwise = TRUE, approximation = FALSE, seasonal = FALSE, max.p = 3, max.q = 0, d = 1),
+    error = function(e) forecast::Arima(ts(z1), order = c(0, 1, 0), include.drift = TRUE)
+  )
+  ord <- as.integer(forecast::arimaorder(fit)[c("p", "d", "q")])
+  e <- as.numeric(residuals(fit))[-seq_len(max(1L, ord[2L]))]
+  arch_p <- tryCatch(Box.test(e^2, lag = 10L, type = "Ljung-Box")$p.value, error = function(e) NA_real_)
+  kurt <- if (sd(e) > 0) mean(((e - mean(e)) / sd(e))^4) - 3 else 0
+
+  # Below 100 sessions a five-parameter volatility fit is not reliable
+  if (length(y1) >= 100L && (isTRUE(arch_p < 0.05) || kurt > 1.5)) {
+    ret <- diff(log(y1)); p <- min(2L, ord[1L])
+    for (type in unique(c(prefer, "sGARCH", "gjrGARCH"))) {
+      g <- tryCatch(rugarch::ugarchfit(garch_spec_for(type, p, 0L), data = ret, solver = "hybrid"), error = function(e) NULL)
+      if (is.null(g) || rugarch::convergence(g) != 0) next
+      cf <- rugarch::coef(g)
+      if (all(is.finite(cf)) && rugarch::persistence(g) < 0.999 && cf["shape"] > 2.2) {
+        return(list(type = type, order = c(p, 0L, 0L), use_log = TRUE, coef = as.list(cf), nu = unname(cf["shape"])))
+      }
+    }
+  }
+  list(type = "arima", order = ord, use_log = use_log, coef = as.list(coef(fit)), nu = NA_real_)
+}
+
+# Standardized (GARCH) or raw (ARIMA) one-step-ahead residuals for the whole series
+filter_phase1_model <- function(y, model, p1_n) {
+  cf <- unlist(model$coef); ord <- as.integer(unlist(model$order))
+  if (model$type != "arima") {
+    # n.old starts the variance recursion from Phase I data only
+    f <- rugarch::ugarchfilter(garch_spec_for(model$type, ord[1L], ord[3L], as.list(cf)), data = diff(log(y)), n.old = p1_n - 1L)
+    return(list(std = c(0, as.numeric(rugarch::residuals(f, standardize = TRUE))),
+                raw = c(0, as.numeric(rugarch::residuals(f)))))
+  }
+  z <- ts(if (isTRUE(model$use_log)) log(y) else y)
+  f <- if (length(cf)) {
+    forecast::Arima(z, order = ord, include.mean = "intercept" %in% names(cf), include.drift = "drift" %in% names(cf),
+                    fixed = cf, transform.pars = FALSE, method = "ML")
+  } else {
+    forecast::Arima(z, order = ord, include.mean = FALSE)
+  }
+  e <- as.numeric(residuals(f)); e[!is.finite(e)] <- 0
+  list(std = e, raw = e)
+}
+
+# Reuse the stored Phase I model, or calibrate a new one. Phase II runs from about 60
+# to 90 sessions: shorter would recalibrate on the days being judged, longer would judge
+# them by an old model. A new structural break also starts over.
+monitor_phase2 <- function(y, dates, lock = NULL, break_date = "", prefer = "sGARCH", max_phase2 = 90L) {
+  n <- length(y)
+  p1_n <- if (is.null(lock$phase1_end) || is.null(lock$model)) NA_integer_ else match(lock$phase1_end, dates)
+  reuse <- !is.na(p1_n) && p1_n >= 30L && (n - p1_n) <= max_phase2 && identical(as.character(lock$break_date), break_date)
+  out <- if (reuse) tryCatch(filter_phase1_model(y, lock$model, p1_n), error = function(e) NULL) else NULL
+  reuse <- !is.null(out) && all(is.finite(out$std))
+  if (!reuse) {
+    p1_n <- phase1_length(n)
+    lock <- list(phase1_end = dates[p1_n], break_date = break_date, model = fit_phase1_model(y[seq_len(p1_n)], prefer))
+    out <- filter_phase1_model(y, lock$model, p1_n)
+  }
+  est <- estimate_phase1_params(out$std, is_garch_std = lock$model$type != "arima", nu = as.numeric(lock$model$nu %||% NA), p1_end = p1_n)
+  if (reuse) {
+    # centre, scale and limits are part of the calibration, not of today's window
+    est$z <- (out$std - lock$cl) / lock$sigma
+    est[c("cl", "sigma")] <- lock[c("cl", "sigma")]
+    est$limits[names(lock$limits)] <- lock$limits
+  } else {
+    lock <- c(lock, list(cl = est$cl, sigma = est$sigma,
+                         limits = est$limits[c("fattail_warn", "fattail_crit", "excess_kurt", "fat_tail_adj")]))
+  }
+  if (lock$model$type == "arima") est$z[seq_len(max(1L, unlist(lock$model$order)[2L]))] <- 0
+  est$z[!is.finite(est$z)] <- 0
+  z2 <- abs(est$z[(p1_n + 1L):n])
+  list(est = est, raw = out$raw, lock = lock, reused = reuse, p1_n = p1_n,
+       alarms = list(days = n - p1_n, warn = sum(z2 > est$limits$fattail_warn), crit = sum(z2 > est$limits$fattail_crit),
+                     warn_nominal_pct = 4.55, crit_nominal_pct = 0.27))
 }
 
 # ---------- 1. Fixed EWMA (Target ARL0 ~ 370: lambda=0.20, L=2.962) ----------
