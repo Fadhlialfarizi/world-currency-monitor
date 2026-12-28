@@ -44,6 +44,7 @@ source("R/lib/global_factors.R")
 source("R/lib/schema_validate.R")
 source("R/lib/audit_log.R")
 source("R/lib/vol_weights.R")
+source("R/lib/dollar_factor.R")
 
 args <- commandArgs(trailingOnly = TRUE)
 subset_arg <- grep("^--subset=", args, value = TRUE)
@@ -1032,6 +1033,25 @@ if (length(act_codes) >= 5L) {
       results_list[[cd]]$summary$cluster_label <- cl$cluster_label
       results_list[[cd]]$detail$cluster        <- cl
     }
+  }
+}
+
+# Dollar part and country part of every move, learned on Phase I only
+if (length(act_codes) > MIN_PANEL) {
+  p1_ends <- vapply(act_codes, function(cd) act_res[[cd]]$detail$spc$phase1_end_date, character(1))
+  p1_n <- match(names(which.max(table(p1_ends))), dates_chr) # most currencies share one calibration date
+  split <- split_dollar_country(z_mat, ret_mat, vapply(act_codes, function(cd) act_res[[cd]]$detail$spc$fattail_warn, numeric(1)), p1_n)
+  for (cd in names(split)) {
+    s <- split[[cd]]
+    results_list[[cd]]$summary$factor_verdict <- s$verdict
+    results_list[[cd]]$summary$country_z      <- round(tail(s$country_z, 1L), 3)
+    results_list[[cd]]$detail$factor <- list(
+      beta = round(s$beta, 3), r2_pct = round(100 * s$r2, 1),
+      dollar = round(s$dollar, 3), country = round(s$country, 3), country_z = round(s$country_z, 2),
+      country_warn = s$country_warn, country_crit = s$country_crit,
+      today = list(total = round(tail(z_mat[, cd], 1L), 3), dollar = round(tail(s$dollar, 1L), 3),
+                   country = round(tail(s$country, 1L), 3), verdict = s$verdict)
+    )
   }
 }
 
