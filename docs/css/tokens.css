@@ -151,27 +151,16 @@ html[data-theme="dark"] {
   --chart-zone-crit: rgba(247, 126, 163, 0.08);
   --chart-divider: rgba(214, 170, 224, 0.26);
 
-  /* Globe Surface Tokens (Vaultra Luminous Rose-Plum-Indigo Sphere) */
-  --globe-ocean-0: #4a2b66;
-  --globe-ocean-1: #23173b;
-  --globe-ocean-2: #110c22;
-  --globe-ocean-3: #05070b;
-  --globe-grid: rgba(214, 170, 224, 0.13);
-  --globe-land-unmapped: rgba(182, 111, 194, 0.19);
-  --globe-land-dim: rgba(156, 157, 161, 0.16);
-  --globe-border: rgba(238, 235, 248, 0.22);
-  --globe-usd: rgba(236, 223, 241, 0.80);
-  --globe-usd-stroke: #ffffff;
-  --globe-safe: rgba(148, 154, 232, 0.56);
-  --globe-warn: rgba(235, 186, 148, 0.76);
-  --globe-crit: rgba(242, 114, 154, 0.88);
-  --globe-fixed: rgba(148, 144, 170, 0.38);
-  --globe-selected: #ffffff;
-  --globe-selected-stroke: #dc94a9;
-  --globe-hover: #f5d6e8;
-  --globe-hover-stroke: #ffffff;
-  --globe-rim: rgba(214, 170, 224, 0.42);
-  --globe-arc: #d7a3d1;
+  /* Globe: plum sea, muted land, lavender = stronger, pink = weaker */
+  --globe-sea-hi: #402759;
+  --globe-sea-lo: #120c22;
+  --globe-land: #766a90;
+  --globe-fixed-land: #4a425e;
+  --globe-no-data: #2f2740;
+  --globe-line: #150e25;
+  --globe-weak: #ff7fa6;
+  --globe-strong: #93a5ff;
+  --globe-ink: #ffffff;
 
   /* --- Typography (Exact Vaultra System: Inter Display + Poppins + JetBrains Mono) --- */
   --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

@@ -1,1035 +1,435 @@
 /**
- * World Currency Monitor globe: 2D canvas, orthographic projection, world-atlas 110m.
- * Draws on interaction and data changes only; an idle globe costs nothing.
+ * World Currency Monitor globe.
+ * Colour shows the direction of today's move against the dollar and gets stronger the
+ * more unusual the move is. Quiet countries stay grey.
+ * WebGL2 without a 3D library; draws only when something changes.
+ *
+ * Mesh, shading and pointer handling adapted from World Salary Map
+ * (MIT, (c) 2026 Gregorius Adiyatma Pradana, Febrianggi Caesar Immanuel;
+ * see vendor/LICENSE-world-salary-map.txt).
  */
+import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, fmtNum, fmtPct, spcBucket, statusMeta, plainStatusSentence } from './data.js?v=11';
+import earcut from '../vendor/earcut.js';
 
-import {
-  USD_ORIGIN,
-  NUM_TO_CURR,
-  CURRENCY_GEO,
-  fmtCoord,
-  fmtNum,
-  fmtPct,
-  spcBucket,
-  statusMeta,
-  plainStatusSentence
-} from './data.js?v=11';
+const RAD = Math.PI / 180;
+const CAM = 6;        // camera distance in globe radii
+const FIT = 0.86;     // globe radius against half of the shorter side
+const EDGE = 5;       // longest triangle side in degrees, so caps follow the curve
+const ZOOM = [0.9, 5];
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+const unit = (lon, lat) => { const c = Math.cos(lat * RAD); return [c * Math.sin(lon * RAD), Math.sin(lat * RAD), c * Math.cos(lon * RAD)]; };
+const wrap = (d) => (((d + 540) % 360) + 360) % 360 - 180;
+const ease = (u) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2);
 
-const TOPO_URL = 'vendor/topojson-client.min.js';
-const ATLAS_URL = 'vendor/countries-110m.json';
+/* ---------- Data to colour ---------- */
 
-const DEG2RAD = Math.PI / 180;
-const IS_EMBEDDED = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
-const PREFERS_REDUCED_MOTION = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-const IS_MOBILE = Boolean(
-  (window.matchMedia && window.matchMedia('(max-width: 768px)').matches) ||
-  (navigator.maxTouchPoints > 1 && window.innerWidth < 1024)
-);
-const LOW_TIER =
-  IS_MOBILE ||
-  IS_EMBEDDED ||
-  (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4) ||
-  (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4) ||
-  (navigator.connection && navigator.connection.saveData === true);
-
-const GLOBE_DPR_CAP = IS_EMBEDDED ? 1.0 : LOW_TIER ? 1.0 : 1.15;
-const IDLE_FRAME_MS = LOW_TIER ? 32 : 16;
-const ACTIVE_FRAME_MS = LOW_TIER ? 20 : 16;
-
-function normalizeLon(lon) {
-  let x = lon;
-  while (x > 180) x -= 360;
-  while (x < -180) x += 360;
-  return x;
+/** Direction and size of a move; size 1 = the warning limit, 2 = the critical limit or beyond. */
+export function moveOf(c, mode = 'total') {
+  if (!c || c.regime === 'pegged') return null;
+  const country = mode === 'country';
+  const z = Number(country ? c.country_z : c.latest_z);
+  if (!Number.isFinite(z)) return null;
+  const out = country ? ['country', 'both'].includes(c.factor_verdict)
+    : ['Action (±3σ)', 'Warning (±2σ)'].includes(c.spc_status);
+  const crit = !country && c.spc_status === 'Action (±3σ)';
+  // currencies have their own limits, so the status decides the side of the line and z only the shade
+  const size = crit ? 2 : out ? clamp(Math.abs(z) / 2.1, 1, 1.9) : Math.min(Math.abs(z) / 2.1, 0.95);
+  return { weaker: z > 0, size };
 }
 
-function latLonToUnit(lat, lon) {
-  const phi = lat * DEG2RAD;
-  const lam = lon * DEG2RAD;
-  const cp = Math.cos(phi);
-  return [cp * Math.cos(lam), cp * Math.sin(lam), Math.sin(phi)];
-}
-
-function encodeRing(coords) {
-  const len = coords.length;
-  const vecs = new Float32Array(len * 3);
-  let sx = 0, sy = 0, sz = 0;
-  for (let i = 0; i < len; i++) {
-    const [lon, lat] = coords[i];
-    const [x, y, z] = latLonToUnit(lat, lon);
-    vecs[i * 3] = x;
-    vecs[i * 3 + 1] = y;
-    vecs[i * 3 + 2] = z;
-    sx += x; sy += y; sz += z;
-  }
-  const mag = Math.hypot(sx, sy, sz) || 1;
-  return { vecs, count: len, cx: sx / mag, cy: sy / mag, cz: sz / mag };
-}
-
-/** Precompute graticule lines once */
-const GRATICULE_LINES = (() => {
-  const lines = [];
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const pts = [];
-    for (let lon = -180; lon <= 180; lon += 10) pts.push(latLonToUnit(lat, lon));
-    const arr = new Float32Array(pts.length * 3);
-    pts.forEach((p, i) => { arr[i * 3] = p[0]; arr[i * 3 + 1] = p[1]; arr[i * 3 + 2] = p[2]; });
-    lines.push({ arr, count: pts.length });
-  }
-  for (let lon = -180; lon < 180; lon += 30) {
-    const pts = [];
-    for (let lat = -80; lat <= 80; lat += 10) pts.push(latLonToUnit(lat, lon));
-    const arr = new Float32Array(pts.length * 3);
-    pts.forEach((p, i) => { arr[i * 3] = p[0]; arr[i * 3 + 1] = p[1]; arr[i * 3 + 2] = p[2]; });
-    lines.push({ arr, count: pts.length });
-  }
-  return lines;
-})();
-
-const USD_VEC = latLonToUnit(USD_ORIGIN.lat, USD_ORIGIN.lon);
-const CURR_VEC_CACHE = new Map();
-function getCurrVec(code) {
-  if (CURR_VEC_CACHE.has(code)) return CURR_VEC_CACHE.get(code);
-  const g = CURRENCY_GEO[code];
-  if (!g) return null;
-  const v = latLonToUnit(g[0], g[1]);
-  CURR_VEC_CACHE.set(code, v);
-  return v;
-}
-
-const ARC_CACHE = new Map();
-function getArcVecs(targetCode) {
-  if (ARC_CACHE.has(targetCode)) return ARC_CACHE.get(targetCode);
-  const v2 = getCurrVec(targetCode);
-  if (!v2) return null;
-  const v1 = USD_VEC;
-  const dot = Math.max(-1, Math.min(1, v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]));
-  const omega = Math.acos(dot);
-  const sinO = Math.sin(omega);
-  const steps = 22;
-  const arr = new Float32Array((steps + 1) * 4);
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    let x, y, z;
-    if (sinO < 0.001) {
-      x = v1[0] * (1 - t) + v2[0] * t;
-      y = v1[1] * (1 - t) + v2[1] * t;
-      z = v1[2] * (1 - t) + v2[2] * t;
-    } else {
-      const a = Math.sin((1 - t) * omega) / sinO;
-      const b = Math.sin(t * omega) / sinO;
-      x = a * v1[0] + b * v2[0];
-      y = a * v1[1] + b * v2[1];
-      z = a * v1[2] + b * v2[2];
-    }
-    const len = Math.hypot(x, y, z) || 1;
-    arr[i * 4] = x / len;
-    arr[i * 4 + 1] = y / len;
-    arr[i * 4 + 2] = z / len;
-    arr[i * 4 + 3] = Math.sin(t * Math.PI);
-  }
-  const out = { arr, count: steps + 1 };
-  ARC_CACHE.set(targetCode, out);
-  return out;
-}
-
-let sharedAtlasPromise = null;
-function loadScriptOnce(src) {
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[data-globe-src="${src}"]`);
-    if (existing) {
-      if (existing.dataset.loaded === '1') return resolve();
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', reject, { once: true });
-      return;
-    }
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
-    s.dataset.globeSrc = src;
-    s.addEventListener('load', () => { s.dataset.loaded = '1'; resolve(); }, { once: true });
-    s.addEventListener('error', reject, { once: true });
-    document.head.appendChild(s);
-  });
-}
-
-function loadWorldFeatures() {
-  if (sharedAtlasPromise) return sharedAtlasPromise;
-  sharedAtlasPromise = Promise.all([
-    window.topojson ? Promise.resolve() : loadScriptOnce(TOPO_URL),
-    fetch(ATLAS_URL).then((r) => (r.ok ? r.json() : null))
-  ])
-    .then(([, topo]) => {
-      if (!topo || !window.topojson || !topo.objects || !topo.objects.countries) return [];
-      const feats = window.topojson.feature(topo, topo.objects.countries).features;
-      const encoded = [];
-      for (let i = 0; i < feats.length; i++) {
-        const f = feats[i];
-        if (!f || !f.geometry) continue;
-        const idStr = String(f.id || '').padStart(3, '0');
-        const code = NUM_TO_CURR[idStr] || null;
-        const rings = [];
-        if (f.geometry.type === 'Polygon') {
-          for (const r of f.geometry.coordinates) if (r.length > 2) rings.push(encodeRing(r));
-        } else if (f.geometry.type === 'MultiPolygon') {
-          for (const poly of f.geometry.coordinates) {
-            for (const r of poly) if (r.length > 2) rings.push(encodeRing(r));
-          }
-        }
-        if (rings.length) encoded.push({ code, rings });
-      }
-      return encoded;
-    })
-    .catch(() => []);
-  return sharedAtlasPromise;
-}
-
-function readGlobeTokens() {
-  const cs = getComputedStyle(document.documentElement);
-  const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+function palette(node) {
+  const cs = getComputedStyle(node);
+  const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgb = (name, fallback) => {
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = cs.getPropertyValue(name).trim() || fallback;
+    probe.fillRect(0, 0, 1, 1);
+    return Array.from(probe.getImageData(0, 0, 1, 1).data).slice(0, 3).map((x) => x / 255);
+  };
   return {
-    ocean0: g('--globe-ocean-0', '#4A2B66'),
-    ocean1: g('--globe-ocean-1', '#23173B'),
-    ocean2: g('--globe-ocean-2', '#110C22'),
-    ocean3: g('--globe-ocean-3', '#05070B'),
-    grid: g('--globe-grid', 'rgba(214, 170, 224, 0.13)'),
-    unmapped: g('--globe-land-unmapped', 'rgba(182, 111, 194, 0.19)'),
-    dim: g('--globe-land-dim', 'rgba(156, 157, 161, 0.16)'),
-    border: g('--globe-border', 'rgba(238, 235, 248, 0.22)'),
-    usd: g('--globe-usd', 'rgba(236, 223, 241, 0.80)'),
-    safe: g('--globe-safe', 'rgba(148, 154, 232, 0.56)'),
-    warn: g('--globe-warn', 'rgba(235, 186, 148, 0.76)'),
-    crit: g('--globe-crit', 'rgba(242, 114, 154, 0.88)'),
-    fixed: g('--globe-fixed', 'rgba(148, 144, 170, 0.38)'),
-    selected: g('--globe-selected', '#FFFFFF'),
-    hover: g('--globe-hover', '#F5D6E8')
+    seaHi: rgb('--globe-sea-hi', '#402759'), seaLo: rgb('--globe-sea-lo', '#120c22'), land: rgb('--globe-land', '#766a90'),
+    fixed: rgb('--globe-fixed-land', '#4a425e'), none: rgb('--globe-no-data', '#2f2740'), line: rgb('--globe-line', '#150e25'),
+    weak: rgb('--globe-weak', '#ff7fa6'), strong: rgb('--globe-strong', '#93a5ff'), ink: rgb('--globe-ink', '#ffffff')
+  };
+}
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+const toCss = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(' ')})`;
+
+function colourOf(code, c, mode, t, filter) {
+  if (!code || (!c && code !== 'USD')) return t.none;
+  if (filter !== 'all' && c && spcBucket(c) !== filter) return t.none;
+  if (code === 'USD' || c.regime === 'pegged') return t.fixed;
+  const m = moveOf(c, mode);
+  if (!m) return t.none;
+  return mix(t.land, m.weaker ? t.weak : t.strong, m.size < 1 ? 0.28 * m.size : 0.8 + 0.2 * (m.size - 1));
+}
+
+/* ---------- Geometry ---------- */
+
+const span = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos(((a[1] + b[1]) / 2) * RAD), a[1] - b[1]);
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+/** Fiji and Russia cross longitude 180: keep counting up so an edge never runs around the globe. */
+const unwrap = (ring) => { let turn = 0; return ring.map((q, j) => { if (j) turn -= 360 * Math.round((q[0] - ring[j - 1][0]) / 360); return [q[0] + turn, q[1]]; }); };
+
+/** Vertex layout: x y z, item index. */
+function buildMesh(items) {
+  const tri = [], line = [];
+  const put = (out, p, i) => out.push(p[0], p[1], p[2], i);
+  // An edge is split at its middle by its own length only, so neighbouring triangles still meet
+  const cap = (a, b, c, i) => {
+    const ab = span(a, b), bc = span(b, c), ca = span(c, a), m = Math.max(ab, bc, ca);
+    if (m <= EDGE) { for (const q of [a, b, c]) put(tri, unit(...q), i); return; }
+    if (m === ab) { const h = mid(a, b); cap(a, h, c, i); cap(h, b, c, i); }
+    else if (m === bc) { const h = mid(b, c); cap(a, b, h, i); cap(a, h, c, i); }
+    else { const h = mid(c, a); cap(a, b, h, i); cap(h, b, c, i); }
+  };
+  const border = (a, b, i) => {
+    if (span(a, b) > EDGE) { const h = mid(a, b); border(a, h, i); border(h, b, i); return; }
+    put(line, unit(...a), i); put(line, unit(...b), i);
+  };
+  const polygon = (rings, i) => {
+    const flat = [], holes = [];
+    rings.forEach((raw, k) => {
+      const r = unwrap(raw);
+      if (k) holes.push(flat.length / 2);
+      for (let j = 0; j < r.length - 1; j++) { flat.push(...r[j]); border(r[j], r[j + 1], i); }
+    });
+    const t = earcut(flat, holes, 2), at = (k) => [flat[2 * k], flat[2 * k + 1]];
+    for (let k = 0; k < t.length; k += 3) cap(at(t[k]), at(t[k + 1]), at(t[k + 2]), i);
+  };
+  items.forEach((it, i) => it.polygons.forEach((rings) => polygon(rings, i)));
+  const sphere = [], nx = 96, ny = 48;
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    for (const [u, v] of [[x, y], [x + 1, y], [x + 1, y + 1], [x, y], [x + 1, y + 1], [x, y + 1]]) {
+      put(sphere, unit((u / nx) * 360 - 180, (v / ny) * 180 - 90), -1);
+    }
+  }
+  return { land: new Float32Array(tri), line: new Float32Array(line), sphere: new Float32Array(sphere) };
+}
+
+let atlas = null;
+/** One item per map shape; currencies whose land is too small to see also get a hexagon. */
+function loadItems() {
+  atlas ??= Promise.all([
+    window.topojson ?? new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/topojson-client.min.js'; s.onload = ok; s.onerror = no; document.head.append(s);
+    }),
+    fetch('vendor/countries.json').then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json(); })
+  ]).then(([, topo]) => {
+    const seen = new Set();
+    const items = window.topojson.feature(topo, topo.objects.countries).features.filter((f) => f.geometry && f.id !== '010').map((f) => {
+      const code = NUM_TO_CURR[String(f.id ?? '').padStart(3, '0')] ?? null;
+      const polygons = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      const big = polygons.some(([r]) => { const x = r.map((q) => q[0]), y = r.map((q) => q[1]); return Math.max(...x) - Math.min(...x) > 1.6 || Math.max(...y) - Math.min(...y) > 1.6; });
+      if (code && big) seen.add(code);
+      return { code, polygons };
+    });
+    for (const [code, [lat, lon]] of Object.entries(CURRENCY_GEO)) {
+      if (seen.has(code) || code === 'USD') continue;
+      const ring = Array.from({ length: 7 }, (_, k) => { const a = (k % 6) * 60 * RAD; return [lon + (0.9 * Math.cos(a)) / Math.cos(lat * RAD), lat + 0.9 * Math.sin(a)]; });
+      items.push({ code, polygons: [[ring]], dot: true });
+    }
+    return { items, mesh: buildMesh(items) };
+  });
+  return atlas;
+}
+
+/* ---------- WebGL2 ---------- */
+
+const VS = `#version 300 es
+in vec3 pos; in float idx;
+uniform mat3 rot; uniform vec3 view; uniform vec4 pick; uniform sampler2D data; uniform float lift;
+out vec3 vN; out vec3 vDir; flat out int vI; flat out vec3 vCol;
+void main(){
+  vI = int(idx + (idx < 0. ? -.5 : .5));
+  vCol = idx < 0. ? vec3(0.) : texelFetch(data, ivec2(vI, 0), 0).rgb;
+  vN = rot * pos; vDir = pos;
+  vec3 p = vN * (idx < 0. ? 1. : 1.004 + lift); // land just above the sea, borders just above land
+  float w = ${CAM.toFixed(1)} - p.z, n = ${(CAM - 1.5).toFixed(1)}, f = ${(CAM + 1.5).toFixed(1)};
+  vec2 xy = (p.xy * view.xy * view.z - pick.xy * w) * pick.zw; // pick.zw blows one pixel up to the whole target
+  gl_Position = vec4(xy, (w * (f + n) - 2. * f * n) / (f - n), w);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vDir; flat in int vI; flat in vec3 vCol;
+uniform int mode; uniform ivec2 hot; uniform vec3 hi; uniform vec3 lo; uniform vec3 line; uniform vec3 ink; uniform sampler2D codes;
+out vec4 o;
+float ruler(float v, float s, float w){ float g = abs(fract(v / s - .5) - .5) * s; return w > s * .5 ? 0. : 1. - smoothstep(0., w * 1.2, g); }
+bool lit(int k){ if (vI < 0 || k < 0) return false; return int(texelFetch(codes, ivec2(vI, 0), 0).r + .5) == k; }
+void main(){
+  if (mode == 2) { int k = vI + 1; o = vec4(float(k & 255) / 255., float(k >> 8) / 255., 0., 1.); return; }
+  if (mode == 3) { bool h = lit(hot.x) || lit(hot.y); float a = h ? 1. : .6; o = vec4((h ? ink : line) * a, a); return; }
+  vec3 n = normalize(vN);
+  float light = max(dot(n, normalize(vec3(-.45, .6, .75))), 0.);
+  if (mode == 0) {
+    vec3 c = mix(lo, hi, light);
+    float lat = degrees(asin(clamp(vDir.y, -1., 1.))), lon = degrees(atan(vDir.x, vDir.z));
+    float w = min(fwidth(lon), fwidth(degrees(atan(-vDir.x, -vDir.z)))); // atan jumps at longitude 180
+    float g = max(ruler(lat, 30., fwidth(lat)), abs(lat) > 75. ? 0. : ruler(lon, 30., w));
+    o = vec4(mix(c, ink, g * .07), 1.); return;
+  }
+  vec3 c = vCol * (.72 + .36 * light);
+  if (lit(hot.x)) c = mix(c, ink, .22);
+  o = vec4(c, 1.);
+}`;
+
+function createGl(canvas, mesh, items) {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
+  if (!gl) return null;
+  const shader = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const P = gl.createProgram();
+  gl.attachShader(P, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(P, shader(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
+  if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
+  gl.useProgram(P);
+  const U = Object.fromEntries(['rot', 'view', 'pick', 'data', 'codes', 'lift', 'mode', 'hot', 'hi', 'lo', 'line', 'ink'].map((k) => [k, gl.getUniformLocation(P, k)]));
+  const vao = {};
+  for (const k of ['sphere', 'land', 'line']) {
+    vao[k] = gl.createVertexArray(); gl.bindVertexArray(vao[k]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, mesh[k], gl.STATIC_DRAW);
+    for (const [name, size, off] of [['pos', 3, 0], ['idx', 1, 12]]) {
+      const l = gl.getAttribLocation(P, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 16, off);
+    }
+  }
+  const texture = (slot) => {
+    gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+  };
+  // countries that share a currency light up together
+  const codes = [...new Set(items.map((it) => it.code))];
+  const codeOf = (code) => (code ? codes.indexOf(code) : -1);
+  texture(1); gl.uniform1i(U.codes, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, items.length, 1, 0, gl.RED, gl.FLOAT, new Float32Array(items.map((it) => codeOf(it.code))));
+  texture(0); gl.uniform1i(U.data, 0);
+  // 1 x 1 target to read the country under the pointer
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  for (const [fmt, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT]]) {
+    const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, fmt, 1, 1);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, rb);
+  }
+  gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  const px = new Uint8Array(4);
+  const pass = (mode, part, prim) => { gl.uniform1i(U.mode, mode); gl.bindVertexArray(vao[part]); gl.drawArrays(prim, 0, mesh[part].length / 4); };
+  const common = (v) => { gl.uniformMatrix3fv(U.rot, false, v.rot); gl.uniform3f(U.view, v.sx, v.sy, v.zoom); gl.uniform1f(U.lift, 0); gl.uniform2i(U.hot, codeOf(v.hover), codeOf(v.selected)); };
+  return {
+    paint(values) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, items.length, 1, 0, gl.RGBA, gl.FLOAT, values); },
+    theme(t) { gl.uniform3fv(U.hi, t.seaHi); gl.uniform3fv(U.lo, t.seaLo); gl.uniform3fv(U.line, t.line); gl.uniform3fv(U.ink, t.ink); },
+    draw(v) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      common(v); gl.uniform4f(U.pick, 0, 0, 1, 1);
+      pass(0, 'sphere', gl.TRIANGLES); pass(1, 'land', gl.TRIANGLES);
+      gl.enable(gl.BLEND); gl.uniform1f(U.lift, 0.0012); pass(3, 'line', gl.LINES); gl.disable(gl.BLEND);
+    },
+    pick(v, x, y) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, 1, 1); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      common(v); gl.uniform4f(U.pick, (x / v.w) * 2 - 1, 1 - (y / v.h) * 2, v.w, v.h);
+      pass(2, 'sphere', gl.TRIANGLES); pass(2, 'land', gl.TRIANGLES);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return items[px[0] + px[1] * 256 - 1]?.code ?? null;
+    }
   };
 }
 
-function bucketNodeColor(bucket) {
-  if (bucket === 'red') return '#F77EA3';
-  if (bucket === 'orange') return '#F2C49B';
-  if (bucket === 'pegged') return '#9E9AB3';
-  return '#A5B0FF';
+/** Without WebGL2: a flat map with the same colours, hover and selection. */
+function createFlat(host, items) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '-180 -84 360 144'); svg.setAttribute('class', 'globe-flat');
+  const ring = (raw) => {
+    const r = unwrap(raw), x = r.map((q) => q[0]);
+    const at = (d) => `M${r.map((q) => `${(q[0] + d).toFixed(2)} ${(-q[1]).toFixed(2)}`).join('L')}Z`;
+    return at(0) + (Math.max(...x) > 180 ? at(-360) : '') + (Math.min(...x) < -180 ? at(360) : '');
+  };
+  svg.innerHTML = items.map((it) => `<path data-code="${it.code ?? ''}" d="${it.polygons.flat().map(ring).join('')}"/>`).join('');
+  host.append(svg);
+  const paths = [...svg.children];
+  let t = null;
+  return {
+    paint(values) { paths.forEach((p, i) => p.setAttribute('fill', toCss([...values.slice(4 * i, 4 * i + 3)]))); },
+    theme(next) { t = next; },
+    draw(v) { paths.forEach((p) => { const on = p.dataset.code && (p.dataset.code === v.hover || p.dataset.code === v.selected); p.setAttribute('stroke', toCss(on ? t.ink : t.line)); p.setAttribute('stroke-width', on ? 0.9 : 0.2); }); },
+    pick(v, x, y) { const b = host.getBoundingClientRect(); return document.elementFromPoint(b.left + x, b.top + y)?.dataset?.code || null; }
+  };
 }
 
-function forecastFill(delta) {
-  const d = Number(delta) || 0;
-  if (d >= 1.5) return 'rgba(242, 114, 154, 0.84)';
-  if (d >= 0.3) return 'rgba(235, 186, 148, 0.74)';
-  if (d <= -0.3) return 'rgba(148, 154, 232, 0.62)';
-  return 'rgba(182, 111, 194, 0.24)';
-}
+/* ---------- Component ---------- */
 
 export function createEditorialGlobe(containerId, options = {}) {
-  const container = document.getElementById(containerId);
-  if (!container) return null;
+  const host = document.getElementById(containerId);
+  if (!host) return null;
+  host.replaceChildren();
+  host.classList.add('globe3d');
+  host.tabIndex = 0;
+  host.setAttribute('role', 'application');
+  host.setAttribute('aria-label', options.label ?? 'World map of today\'s currency moves. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The Explorer list holds the same data.');
+  const make = (tag, cls, html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; host.append(e); return e; };
+  const canvas = make('canvas', 'globe3d__canvas');
+  const live = make('span', 'sr-only'); live.setAttribute('aria-live', 'polite');
+  const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3" aria-label="Zoom in">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77" aria-label="Zoom out">−</button>');
+  const legend = make('div', 'globe3d__legend');
+  const tip = make('div', 'globe-tooltip'); tip.setAttribute('aria-hidden', 'true');
 
-  const state = {
-    destroyed: false,
-    dark: document.documentElement.dataset.theme !== 'light',
-    autoSpin: false, // the globe draws only while something moves; Spin turns this on
-    inView: true,
-    tabVisible: !document.hidden,
-    externalVisible: true,
-    layerMode: 'spc',
-    spcFilter: 'all',
-    currencies: [],
-    currMap: new Map(),
-    selectedCode: 'IDR',
-    hoveredCode: null,
-    camLat: -4,
-    camLon: 108,
-    targetLat: null,
-    targetLon: null,
-    velLat: 0,
-    velLon: 0,
-    zoom: 1.0,
-    targetZoom: 1.0,
-    dragging: false,
-    pointerMoved: false,
-    lastX: 0,
-    lastY: 0,
-    idleTimer: 0,
-    width: 360,
-    height: 360,
-    dpr: 1,
-    worldFeatures: null,
-    fillBuckets: null,
-    screenNodes: [],
-    rafId: null,
-    lastTs: performance.now(),
-    lastDrawTs: 0,
-    scrollPauseUntil: 0
+  const s = { items: [], byCode: new Map(), selected: null, hover: null, mode: 'total', filter: 'all', lon: 112, lat: 4, zoom: 1, W: 0, H: 0 };
+  let draw = null, now = null, from = null, to = null, morph = 0, turn = null, spin = null, queued = false, seen = true, dead = false;
+
+  const view = () => {
+    const a = -s.lon * RAD, b = s.lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    const k = FIT * Math.sqrt(CAM * CAM - 1), m = Math.min(s.W, s.H);
+    return { rot: [ca, sb * sa, -cb * sa, 0, cb, sb, sa, -sb * ca, cb * ca], sx: (k * m) / s.W, sy: (k * m) / s.H, zoom: s.zoom, w: s.W, h: s.H, hover: s.hover, selected: s.selected };
   };
+  const queue = () => { if (!queued && seen && draw && !dead) { queued = true; requestAnimationFrame(frame); } };
+  const move = (dx, dy) => { s.lon = wrap(s.lon + dx); s.lat = clamp(s.lat + dy, -80, 80); };
 
-  container.innerHTML = '';
-
-  // 2. Main Interactive 2D Canvas Globe (absolutely positioned to prevent ResizeObserver height loops!)
-  const canvas = document.createElement('canvas');
-  canvas.style.position = 'absolute';
-  canvas.style.inset = '0';
-  canvas.style.zIndex = '2';
-  canvas.style.display = 'block';
-  canvas.style.width = '100%';
-  canvas.style.height = '100%';
-  canvas.style.cursor = 'grab';
-  canvas.style.touchAction = 'none';
-  container.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
-
-  // Offscreen static ocean + Fresnel rim caches (rebuilt ONLY on resize or theme change)
-  const oceanCache = document.createElement('canvas');
-  const rimCache = document.createElement('canvas');
-
-  // Floating On-Globe Comparison Labels (Hidden on Cover via CSS, shown in Full Dashboard)
-  const pinLayer = document.createElement('div');
-  pinLayer.className = 'globe-pin-layer';
-  pinLayer.setAttribute('aria-hidden', 'true');
-  const usdLabelEl = document.createElement('div');
-  usdLabelEl.className = 'globe-float-label globe-float-label--usd';
-  usdLabelEl.innerHTML = `
-    <span class="globe-float-label__dot" style="background:var(--cyan);"></span>
-    <span class="globe-float-label__name">United States</span>
-    <span class="globe-float-label__code">USD · Base</span>
-  `;
-  const selLabelEl = document.createElement('div');
-  selLabelEl.className = 'globe-float-label globe-float-label--selected';
-  pinLayer.appendChild(usdLabelEl);
-  pinLayer.appendChild(selLabelEl);
-  container.appendChild(pinLayer);
-
-  // Zoom Controls (+ / -)
-  const zoomWrap = document.createElement('div');
-  zoomWrap.className = 'globe-zoom-stack';
-  zoomWrap.innerHTML = `
-    <button type="button" class="globe-zoom-btn" data-zoom="in" aria-label="Zoom in globe" title="Zoom in">+</button>
-    <button type="button" class="globe-zoom-btn" data-zoom="out" aria-label="Zoom out globe" title="Zoom out">−</button>
-  `;
-  container.appendChild(zoomWrap);
-
-  // Frosted Glass Hover Tooltip
-  const tooltip = document.createElement('div');
-  tooltip.className = 'globe-tooltip';
-  tooltip.setAttribute('role', 'status');
-  tooltip.setAttribute('aria-live', 'polite');
-  container.appendChild(tooltip);
-
-  function isCoverSlot() {
-    return Boolean(container.closest('#cover-globe-mount'));
+  function frame(t) {
+    queued = false;
+    let busy = false;
+    if (morph) {
+      const k = Math.min(1, (t - morph) / 600), e = 1 - (1 - k) ** 3;
+      now = from.map((x, i) => x + (to[i] - x) * e);
+      if (k >= 1) morph = 0; else busy = true;
+      draw.paint(now);
+    }
+    if (turn) {
+      const u = clamp((t - turn.t0) / 900, 0, 1), e = ease(u);
+      s.lon = wrap(turn.lon + turn.d[0] * e); s.lat = turn.lat + turn.d[1] * e; s.zoom = turn.zoom + turn.d[2] * e;
+      if (u >= 1) turn = null; else busy = true;
+    } else if (spin) {
+      const dt = Math.min(40, t - spin.t); spin.t = t;
+      move(spin.x * dt, spin.y * dt);
+      spin.x *= Math.exp(-dt / 320); spin.y *= Math.exp(-dt / 320);
+      if (Math.hypot(spin.x, spin.y) < 0.004) spin = null; else busy = true;
+    }
+    if (s.W && s.H) draw.draw(view());
+    if (busy) queue();
   }
 
-  function updateSelectedLabelContent() {
-    const code = state.selectedCode;
-    const g = CURRENCY_GEO[code];
-    const curr = state.currMap.get(code);
-    if (!g) { selLabelEl.style.opacity = '0'; return; }
-    const sm = curr ? statusMeta(curr.spc_status, curr.regime) : { label: 'Tracked', badgeClass: 'status-badge--safe', glyph: '●' };
-    selLabelEl.innerHTML = `
-      <span class="globe-float-label__dot" style="background:var(--accent-warm);"></span>
-      <span class="globe-float-label__name">${g[3]}</span>
-      <span class="globe-float-label__code">${code}</span>
-      <span class="status-badge ${sm.badgeClass}" style="padding:0.08rem 0.42rem;font-size:0.62rem;">${sm.glyph} ${sm.label}</span>
-    `;
+  function repaint(instant = false) {
+    if (!draw) return;
+    const t = palette(host);
+    draw.theme(t);
+    const next = new Float32Array(4 * s.items.length);
+    s.items.forEach((it, i) => {
+      next.set(colourOf(it.code, s.byCode.get(it.code), s.mode, t, s.filter), 4 * i);
+    });
+    from = now ?? next; to = next;
+    if (instant || reduced()) { now = next; morph = 0; draw.paint(now); } else morph = performance.now();
+    legend.innerHTML = `<span><i style="background:${toCss(t.strong)}"></i>Stronger</span><span><i style="background:${toCss(t.land)}"></i>Normal</span><span><i style="background:${toCss(t.weak)}"></i>Weaker</span><span><i style="background:${toCss(t.fixed)}"></i>Fixed or US dollar</span>`;
+    queue();
   }
 
-  function showTooltip(code, px, py) {
-    const c = state.currMap.get(code);
-    if (!c) { tooltip.classList.remove('is-visible'); return; }
-    const g = CURRENCY_GEO[code];
-    const sm = statusMeta(c.spc_status, c.regime);
-    const country = g ? g[3] : (c.name || code);
-    tooltip.innerHTML = `
-      <div class="globe-tooltip__head">
-        <div>
-          <div class="globe-tooltip__title">${country} (${code})</div>
-          <div class="globe-tooltip__sub">${g ? g[2] : (c.region || 'Global')}</div>
-        </div>
-        <span class="status-badge ${sm.badgeClass}">${sm.glyph} ${sm.label}</span>
-      </div>
-      <div class="globe-tooltip__grid">
-        <div><span>1 USD Rate</span><strong class="mono">${fmtNum(c.spot)}</strong></div>
-        <div><span>1-Day Move</span><strong class="mono">${fmtPct(c.chg_1d_pct)}</strong></div>
-      </div>
-      <div class="globe-tooltip__note">${plainStatusSentence(c)}</div>
-    `;
-    const cw = container.clientWidth || 360;
-    const ch = container.clientHeight || 360;
-    const tx = Math.max(10, Math.min(cw - 260, px + 14));
-    const ty = Math.max(10, Math.min(ch - 140, py - 18));
-    tooltip.style.left = `${tx}px`;
-    tooltip.style.top = `${ty}px`;
-    tooltip.classList.add('is-visible');
+  function focus(lon, lat, zoom = s.zoom) {
+    spin = null;
+    const d = [wrap(lon - s.lon), clamp(lat, -70, 70) - s.lat, clamp(zoom, ...ZOOM) - s.zoom];
+    if (reduced()) { move(d[0], d[1]); s.zoom += d[2]; turn = null; } else turn = { lon: s.lon, lat: s.lat, zoom: s.zoom, d, t0: performance.now() };
+    queue();
   }
-
-  function hideTooltip() {
-    tooltip.classList.remove('is-visible');
-  }
-
-  function buildStaticCaches() {
-    const w = state.width;
-    const h = state.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    const baseR = Math.min(w, h) * 0.485;
-    const cw = Math.round(w * state.dpr);
-    const ch = Math.round(h * state.dpr);
-    const t = readGlobeTokens();
-
-    // 1. Cached sunlit 4-stop oceanic sphere + bathymetry depth rings
-    oceanCache.width = cw;
-    oceanCache.height = ch;
-    const octx = oceanCache.getContext('2d');
-    octx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-    octx.clearRect(0, 0, w, h);
-    octx.beginPath();
-    octx.arc(cx, cy, baseR, 0, Math.PI * 2);
-    octx.clip();
-
-    const grad = octx.createRadialGradient(
-      cx - baseR * 0.22, cy - baseR * 0.26, baseR * 0.04,
-      cx, cy, baseR * 1.06
-    );
-    grad.addColorStop(0, '#6E3E78');
-    grad.addColorStop(0.24, t.ocean0);
-    grad.addColorStop(0.54, t.ocean1);
-    grad.addColorStop(0.84, t.ocean2);
-    grad.addColorStop(1, t.ocean3);
-    octx.fillStyle = grad;
-    octx.fillRect(0, 0, w, h);
-
-    // Subtle concentric depth rings (Vaultra mauve)
-    octx.strokeStyle = 'rgba(214, 170, 224, 0.09)';
-    octx.lineWidth = 1;
-    for (let f = 0.26; f <= 0.88; f += 0.16) {
-      octx.beginPath();
-      octx.arc(cx, cy, baseR * f, 0, Math.PI * 2);
-      octx.stroke();
-    }
-
-    // 2. Cached specular glass Fresnel rim (Vaultra luminous rose-mauve-white halo)
-    rimCache.width = cw;
-    rimCache.height = ch;
-    const rctx = rimCache.getContext('2d');
-    rctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-    rctx.clearRect(0, 0, w, h);
-    rctx.beginPath();
-    rctx.arc(cx, cy, baseR, 0, Math.PI * 2);
-    rctx.clip();
-    const rim = rctx.createRadialGradient(
-      cx - baseR * 0.22, cy - baseR * 0.28, baseR * 0.48,
-      cx, cy, baseR
-    );
-    rim.addColorStop(0, 'rgba(251, 238, 243, 0.09)');
-    rim.addColorStop(0.60, 'rgba(0, 0, 0, 0)');
-    rim.addColorStop(0.84, 'rgba(220, 148, 169, 0.20)');
-    rim.addColorStop(0.93, 'rgba(214, 170, 224, 0.44)');
-    rim.addColorStop(1, 'rgba(251, 238, 243, 0.74)');
-    rctx.fillStyle = rim;
-    rctx.fillRect(0, 0, w, h);
-  }
-
-  function rebuildFillBuckets() {
-    if (!state.worldFeatures) return;
-    const t = readGlobeTokens();
-    const map = new Map();
-    const addRing = (fill, ring) => {
-      let arr = map.get(fill);
-      if (!arr) { arr = []; map.set(fill, arr); }
-      arr.push(ring);
-    };
-
-    for (let i = 0; i < state.worldFeatures.length; i++) {
-      const feat = state.worldFeatures[i];
-      const code = feat.code;
-      const c = code ? state.currMap.get(code) : null;
-      let fill = t.unmapped;
-      if (code === 'USD') {
-        fill = t.usd;
-      } else if (code && code === state.selectedCode) {
-        fill = t.selected;
-      } else if (code && code === state.hoveredCode) {
-        fill = t.hover;
-      } else if (c) {
-        const b = spcBucket(c);
-        if (state.spcFilter !== 'all' && b !== state.spcFilter) {
-          fill = t.dim;
-        } else if (state.layerMode === 'forecast') {
-          fill = c.regime === 'pegged' ? t.fixed : forecastFill(c.fc_30d_delta_pct);
-        } else if (b === 'red') {
-          fill = t.crit;
-        } else if (b === 'orange') {
-          fill = t.warn;
-        } else if (b === 'pegged') {
-          fill = t.fixed;
-        } else {
-          fill = t.safe;
-        }
-      }
-      for (let r = 0; r < feat.rings.length; r++) {
-        addRing(fill, feat.rings[r]);
-      }
-    }
-    state.fillBuckets = Array.from(map.entries());
-  }
-
-  function getArcTargets() {
-    const out = [];
-    if (state.selectedCode && state.selectedCode !== 'USD') out.push(state.selectedCode);
-    for (const maj of ['IDR', 'EUR', 'JPY', 'GBP', 'BRL']) {
-      if (!out.includes(maj) && state.currMap.has(maj)) out.push(maj);
-      if (out.length >= 5) break;
-    }
-    return out;
-  }
-
-  function placeFloatLabel(elNode, vec, fx, fy, fz, rx, ry, ux, uy, uz, cx, cy, radius, w, h) {
-    if (!vec || isCoverSlot()) {
-      elNode.style.opacity = '0';
-      return;
-    }
-    const depth = vec[0] * fx + vec[1] * fy + vec[2] * fz;
-    if (depth < 0.06) {
-      elNode.style.opacity = '0';
-      return;
-    }
-    const sx = cx + radius * (vec[0] * rx + vec[1] * ry);
-    const sy = cy - radius * (vec[0] * ux + vec[1] * uy + vec[2] * uz);
-    const lx = Math.max(8, Math.min(w - 150, sx - 24));
-    const ly = Math.max(8, Math.min(h - 34, sy - 28));
-    elNode.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0)`;
-    elNode.style.opacity = String(Math.min(1, 0.35 + depth * 0.95));
-  }
-
-  function renderFrame() {
-    const w = state.width;
-    const h = state.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    const baseR = Math.min(w, h) * 0.485;
-    const radius = baseR * state.zoom;
-
-    const p0 = state.camLat * DEG2RAD;
-    const l0 = state.camLon * DEG2RAD;
-    const sp0 = Math.sin(p0), cp0 = Math.cos(p0);
-    const sl0 = Math.sin(l0), cl0 = Math.cos(l0);
-    const fx = cp0 * cl0, fy = cp0 * sl0, fz = sp0;
-    const rx = -sl0, ry = cl0;
-    const ux = -sp0 * cl0, uy = -sp0 * sl0, uz = cp0;
-
-    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    // 1. Cached 4-stop sunlit oceanic sphere
-    ctx.drawImage(oceanCache, 0, 0, w, h);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
-    ctx.clip();
-
-    // 2. Graticule (1 batched stroke)
-    ctx.strokeStyle = 'rgba(214, 170, 224, 0.11)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    for (let g = 0; g < GRATICULE_LINES.length; g++) {
-      const { arr, count } = GRATICULE_LINES[g];
-      let started = false;
-      for (let i = 0; i < count; i++) {
-        const vx = arr[i * 3], vy = arr[i * 3 + 1], vz = arr[i * 3 + 2];
-        if (vx * fx + vy * fy + vz * fz >= 0) {
-          const sx = cx + radius * (vx * rx + vy * ry);
-          const sy = cy - radius * (vx * ux + vy * uy + vz * uz);
-          if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
-        } else {
-          started = false;
-        }
-      }
-    }
-    ctx.stroke();
-
-    // 3. Single-pass batched country fills (~8 draw calls total!) with horizon limb clamping so landmasses NEVER vanish
-    if (state.fillBuckets) {
-      ctx.strokeStyle = 'rgba(235, 230, 255, 0.24)';
-      ctx.lineWidth = 0.55;
-      for (let b = 0; b < state.fillBuckets.length; b++) {
-        const [fillStyle, rings] = state.fillBuckets[b];
-        ctx.fillStyle = fillStyle;
-        ctx.beginPath();
-        let anyFilled = false;
-        for (let r = 0; r < rings.length; r++) {
-          const ring = rings[r];
-          // Only fast-cull small back-hemisphere rings; large continents (Russia/Canada/USA/etc.) always test vertices
-          if (ring.count < 24 && ring.cx * fx + ring.cy * fy + ring.cz * fz < -0.58) continue;
-          const vecs = ring.vecs;
-          let frontCount = 0;
-          for (let k = 0; k < ring.count; k++) {
-            const vx = vecs[k * 3], vy = vecs[k * 3 + 1], vz = vecs[k * 3 + 2];
-            if (vx * fx + vy * fy + vz * fz > -0.02) {
-              frontCount++;
-              break;
-            }
-          }
-          if (frontCount === 0) continue;
-
-          // Project every vertex; back-side vertices clamp smoothly onto the sphere's circular horizon limb
-          for (let k = 0; k < ring.count; k++) {
-            const vx = vecs[k * 3], vy = vecs[k * 3 + 1], vz = vecs[k * 3 + 2];
-            const depth = vx * fx + vy * fy + vz * fz;
-            let px = vx * rx + vy * ry;
-            let py = vx * ux + vy * uy + vz * uz;
-            if (depth < 0) {
-              const mag = Math.hypot(px, py) || 1;
-              px /= mag;
-              py /= mag;
-            }
-            const sx = cx + radius * px;
-            const sy = cy - radius * py;
-            if (k === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
-          }
-          ctx.closePath();
-          anyFilled = true;
-        }
-        if (anyFilled) {
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
-
-    // 6. Precomputed geodesic arcs + luminous traveling comets from USD
-    const arcTargets = getArcTargets();
-    for (let a = 0; a < arcTargets.length; a++) {
-      const code = arcTargets[a];
-      const arc = getArcVecs(code);
-      if (!arc) continue;
-      const c = state.currMap.get(code);
-      const isAct = code === state.selectedCode;
-      const isCrit = c && spcBucket(c) === 'red';
-      const { arr, count } = arc;
-      const liftAmp = isAct ? 0.14 : 0.088;
-
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i < count; i++) {
-        const vx = arr[i * 4], vy = arr[i * 4 + 1], vz = arr[i * 4 + 2], lf = arr[i * 4 + 3];
-        if (vx * fx + vy * fy + vz * fz > -0.14) {
-          const rad = radius * (1 + lf * liftAmp);
-          const sx = cx + rad * (vx * rx + vy * ry);
-          const sy = cy - rad * (vx * ux + vy * uy + vz * uz);
-          if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
-        } else {
-          started = false;
-        }
-      }
-      ctx.strokeStyle = isAct
-        ? 'rgba(255, 255, 255, 0.94)'
-        : isCrit
-          ? 'rgba(247, 126, 163, 0.78)'
-          : 'rgba(214, 170, 224, 0.44)';
-      ctx.lineWidth = isAct ? 1.8 : 1.0;
-      ctx.stroke();
-
-    }
-
-    // 7. Interactive Currency Beacon Nodes (for crisp hover/click targeting)
-    state.screenNodes = [];
-    const cover = isCoverSlot();
-    for (let i = 0; i < state.currencies.length; i++) {
-      const c = state.currencies[i];
-      const v = getCurrVec(c.code);
-      if (!v) continue;
-      const depth = v[0] * fx + v[1] * fy + v[2] * fz;
-      if (depth < 0.04) continue;
-      const sx = cx + radius * (v[0] * rx + v[1] * ry);
-      const sy = cy - radius * (v[0] * ux + v[1] * uy + v[2] * uz);
-      const b = spcBucket(c);
-      const isSel = c.code === state.selectedCode;
-      const isHov = c.code === state.hoveredCode;
-      const isFocal = isSel || isHov || b === 'red' || c.code === 'IDR' || c.code === 'EUR' || c.code === 'JPY' || c.code === 'GBP';
-      if (cover && !isFocal) continue;
-      const r = isSel || isHov ? 4.8 : isFocal ? 3.2 : 1.9;
-      let alpha = 0.45 + depth * 0.55;
-      if (state.spcFilter !== 'all' && !isSel && b !== state.spcFilter) alpha *= 0.22;
-
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = isSel ? '#FFFFFF' : bucketNodeColor(b);
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (isFocal) {
-        ctx.strokeStyle = 'rgba(244, 251, 255, 0.90)';
-        ctx.lineWidth = isSel ? 1.4 : 0.8;
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      state.screenNodes.push({ code: c.code, x: sx, y: sy, r });
-    }
-
-    // 8. Cached specular glass Fresnel rim overlay
-    ctx.drawImage(rimCache, 0, 0, w, h);
-    ctx.restore();
-
-    // Update floating comparison pills (Dashboard only — skip DOM writes on Cover for 60fps)
-    if (!cover) {
-      placeFloatLabel(usdLabelEl, USD_VEC, fx, fy, fz, rx, ry, ux, uy, uz, cx, cy, radius, w, h);
-      placeFloatLabel(selLabelEl, getCurrVec(state.selectedCode), fx, fy, fz, rx, ry, ux, uy, uz, cx, cy, radius, w, h);
-    }
-  }
+  const zoomBy = (f) => focus(s.lon, s.lat, (turn ? turn.zoom + turn.d[2] : s.zoom) * f);
 
   function resize() {
-    const rect = container.getBoundingClientRect();
-    const w = Math.round(container.clientWidth || rect.width || 0);
-    const h = Math.round(container.clientHeight || rect.height || 0);
-    if (w < 80 || h < 80) return;
-
-    const cap = w > 640 ? 1.0 : GLOBE_DPR_CAP;
-    const nextDpr = Math.min(window.devicePixelRatio || 1, cap);
-    if (state.sizedOnce && w === state.width && h === state.height && nextDpr === state.dpr) {
-      return;
-    }
-    state.sizedOnce = true;
-    state.width = w;
-    state.height = h;
-    if (isCoverSlot()) {
-      state.zoom = 1.0;
-      state.targetZoom = 1.0;
-    }
-    state.dpr = nextDpr;
-    canvas.width = Math.round(w * state.dpr);
-    canvas.height = Math.round(h * state.dpr);
-
-    buildStaticCaches();
-    renderFrame();
+    const w = host.clientWidth, h = host.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    if (!w || !h || (w === s.W && h === s.H && canvas.width === Math.round(w * dpr))) return;
+    s.W = w; s.H = h; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    queue();
   }
 
-  function pickNode(mx, my) {
-    let best = null;
-    let bestSq = 256;
-    for (let i = state.screenNodes.length - 1; i >= 0; i--) {
-      const n = state.screenNodes[i];
-      const dx = mx - n.x;
-      const dy = my - n.y;
-      const dSq = dx * dx + dy * dy;
-      const lim = Math.max(n.r + 7, 12);
-      if (dSq < lim * lim && dSq < bestSq) {
-        bestSq = dSq;
-        best = n.code;
-      }
-    }
-    return best;
+  function setHover(code, p) {
+    if (code !== s.hover) { s.hover = code; host.style.cursor = code && s.byCode.has(code) ? 'pointer' : ''; queue(); }
+    const c = code && s.byCode.get(code);
+    tip.classList.toggle('is-visible', Boolean(c && p));
+    if (!c || !p) return;
+    const sm = statusMeta(c.spc_status, c.regime), g = CURRENCY_GEO[code];
+    tip.innerHTML = `<div class="globe-tooltip__head"><div><div class="globe-tooltip__title">${g ? g[3] : c.name} <span class="mono">${code}</span></div><div class="globe-tooltip__sub">${c.name}</div></div><span class="status-badge ${sm.badgeClass}">${sm.short}</span></div>
+      <div class="globe-tooltip__grid"><div><span>Per 1 USD</span><strong>${fmtNum(c.spot, c.digits)}</strong></div><div><span>1 day</span><strong>${fmtPct(c.chg_1d_pct)}</strong></div></div>
+      <div class="globe-tooltip__note">${plainStatusSentence(c)}</div>`;
+    const x = p[0] + 16 + tip.offsetWidth > s.W ? p[0] - tip.offsetWidth - 16 : p[0] + 16;
+    tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${clamp(p[1] + 14, 4, Math.max(4, s.H - tip.offsetHeight - 4))}px`;
   }
+  const choose = (code) => { if (code && s.byCode.has(code)) { setHover(null); options.onSelectCurrency?.(code, true); } };
 
-  function loop(ts) {
-    if (state.destroyed || !state.tabVisible || !state.inView || !state.externalVisible) {
-      state.rafId = null;
-      return;
-    }
-
-    if (IS_MOBILE && ts < state.scrollPauseUntil) {
-      state.lastTs = ts;
-      state.rafId = requestAnimationFrame(loop);
-      return;
-    }
-
-    const active =
-      state.dragging ||
-      state.targetLat !== null ||
-      Math.hypot(state.velLon, state.velLat) > 0.02 ||
-      Math.abs(state.targetZoom - state.zoom) > 0.005;
-
-    const minInterval = active ? ACTIVE_FRAME_MS : IDLE_FRAME_MS;
-    if (ts - state.lastDrawTs < minInterval) {
-      state.rafId = requestAnimationFrame(loop);
-      return;
-    }
-    state.lastDrawTs = ts;
-
-    const dt = Math.min(0.06, Math.max(0.001, (ts - state.lastTs) / 1000));
-    state.lastTs = ts;
-    if (state.idleTimer > 0) state.idleTimer -= dt;
-
-    state.zoom += (state.targetZoom - state.zoom) * Math.min(1, dt * 8);
-
-    if (state.targetLat !== null && state.targetLon !== null && !state.dragging) {
-      const dLon = normalizeLon(state.targetLon - state.camLon);
-      const dLat = state.targetLat - state.camLat;
-      state.camLon = normalizeLon(state.camLon + dLon * Math.min(1, dt * 5.0));
-      state.camLat += dLat * Math.min(1, dt * 5.0);
-      if (dLon * dLon + dLat * dLat < 0.12) {
-        state.targetLat = null;
-        state.targetLon = null;
-      }
-    } else if (!state.dragging) {
-      if (state.velLon * state.velLon + state.velLat * state.velLat > 0.0005) {
-        state.camLon = normalizeLon(state.camLon + state.velLon);
-        state.camLat = Math.max(-72, Math.min(72, state.camLat + state.velLat));
-        state.velLon *= 0.9;
-        state.velLat *= 0.9;
-      } else if (state.autoSpin && state.idleTimer <= 0) {
-        state.camLon = normalizeLon(state.camLon + dt * 3.4);
-      }
-    }
-
-    renderFrame();
-
-    const moving =
-      state.autoSpin ||
-      state.dragging ||
-      state.targetLat !== null ||
-      Math.abs(state.targetZoom - state.zoom) > 0.004 ||
-      Math.hypot(state.velLon, state.velLat) > 0.01;
-
-    if (moving) {
-      state.rafId = requestAnimationFrame(loop);
-    } else {
-      state.rafId = null;
-    }
-  }
-
-  function ensureLoop() {
-    if (!state.rafId && !state.destroyed && state.tabVisible && state.inView && state.externalVisible) {
-      state.lastTs = performance.now();
-      state.rafId = requestAnimationFrame(loop);
-    }
-  }
-
-  function flyTo(lat, lon) {
-    state.targetLat = Math.max(-68, Math.min(68, lat));
-    state.targetLon = normalizeLon(lon);
-    state.idleTimer = 4.5;
-    ensureLoop();
-  }
-
-  // Pointer Interaction
-  const onPointerDown = (e) => {
-    state.dragging = true;
-    state.pointerMoved = false;
-    state.targetLat = null;
-    state.targetLon = null;
-    state.lastX = e.clientX;
-    state.lastY = e.clientY;
-    state.velLat = 0;
-    state.velLon = 0;
-    canvas.style.cursor = 'grabbing';
-    canvas.setPointerCapture?.(e.pointerId);
-    ensureLoop();
+  // One finger or the mouse turns the globe, two fingers also zoom
+  const ptr = new Map();
+  let moved = 0, last = null;
+  const xy = (e) => { const b = host.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  const gap = () => { const a = [...ptr.values()]; return a.length < 2 ? 0 : Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); };
+  host.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || !draw) return;
+    ptr.set(e.pointerId, xy(e)); moved = ptr.size > 1 ? 99 : 0; spin = turn = null; last = { t: e.timeStamp, x: 0, y: 0 };
+    host.setPointerCapture?.(e.pointerId);
+  });
+  host.addEventListener('pointermove', (e) => {
+    if (!draw) return;
+    const p = xy(e), was = ptr.get(e.pointerId);
+    if (!was) { if (e.pointerType !== 'touch' && !e.target.closest('button')) setHover(draw.pick(view(), ...p), p); return; }
+    const dx = p[0] - was[0], dy = p[1] - was[1], before = gap();
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved < 5) return;
+    if (s.hover) setHover(null);
+    ptr.set(e.pointerId, p);
+    const k = 60 / ((FIT * Math.min(s.W, s.H)) / 2 * s.zoom) / ptr.size;
+    move(-dx * k, dy * k);
+    if (before) s.zoom = clamp((s.zoom * gap()) / before, ...ZOOM);
+    const dt = Math.max(1, e.timeStamp - last.t);
+    last = { t: e.timeStamp, x: 0.6 * last.x - (0.4 * dx * k) / dt, y: 0.6 * last.y + (0.4 * dy * k) / dt };
+    queue();
+  });
+  const release = (e) => {
+    if (!ptr.delete(e.pointerId) || ptr.size || e.type === 'pointercancel') return;
+    if (moved < 5) choose(draw.pick(view(), ...xy(e)));
+    else if (e.timeStamp - last.t < 60 && !reduced()) { spin = { x: last.x, y: last.y, t: performance.now() }; queue(); }
   };
-
-  const onPointerMove = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    if (state.dragging) {
-      const dx = e.clientX - state.lastX;
-      const dy = e.clientY - state.lastY;
-      if (dx * dx + dy * dy > 4) state.pointerMoved = true;
-      state.lastX = e.clientX;
-      state.lastY = e.clientY;
-      const sens = 0.28 / state.zoom;
-      state.camLon = normalizeLon(state.camLon - dx * sens);
-      state.camLat = Math.max(-72, Math.min(72, state.camLat + dy * sens));
-      state.velLon = -dx * sens * 0.6;
-      state.velLat = dy * sens * 0.6;
-      state.idleTimer = 3.2;
-      hideTooltip();
-      return;
-    }
-    if (e.pointerType === 'touch') return;
-    const mx = ((e.clientX - rect.left) / (rect.width || state.width)) * state.width;
-    const my = ((e.clientY - rect.top) / (rect.height || state.height)) * state.height;
-    const hit = pickNode(mx, my);
-    if (hit !== state.hoveredCode) {
-      state.hoveredCode = hit;
-      rebuildFillBuckets();
-      canvas.style.cursor = hit ? 'pointer' : 'grab';
-      renderFrame();
-    }
-    if (hit) showTooltip(hit, e.clientX - rect.left, e.clientY - rect.top);
-    else hideTooltip();
-  };
-
-  const onPointerUp = (e) => {
-    if (!state.dragging) return;
-    state.dragging = false;
-    canvas.style.cursor = 'grab';
-    canvas.releasePointerCapture?.(e.pointerId);
-    if (!state.pointerMoved) {
-      const rect = canvas.getBoundingClientRect();
-      const mx = ((e.clientX - rect.left) / (rect.width || state.width)) * state.width;
-      const my = ((e.clientY - rect.top) / (rect.height || state.height)) * state.height;
-      const hit = pickNode(mx, my);
-      if (hit && typeof options.onSelectCurrency === 'function') {
-        options.onSelectCurrency(hit, true);
-      }
-    }
-  };
-
-  const onPointerLeave = () => {
-    if (state.hoveredCode) {
-      state.hoveredCode = null;
-      rebuildFillBuckets();
-      renderFrame();
-    }
-    hideTooltip();
-  };
-
-  const onWheel = (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
+  host.addEventListener('pointerup', release);
+  host.addEventListener('pointercancel', release);
+  host.addEventListener('pointerleave', () => { if (!ptr.size) setHover(null); });
+  // The wheel scrolls the page; Ctrl + wheel or a trackpad pinch zooms
+  host.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); s.zoom = clamp(s.zoom * Math.exp(-e.deltaY / 200), ...ZOOM); turn = null; queue(); } }, { passive: false });
+  zoomBox.addEventListener('click', (e) => { const f = Number(e.target.closest('[data-zoom]')?.dataset.zoom); if (f) zoomBy(f); });
+  host.addEventListener('keydown', (e) => {
+    if (e.target !== host || e.altKey || e.ctrlKey || e.metaKey || !draw) return;
+    const step = 10 / s.zoom, m = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    if (m) { spin = turn = null; move(...m); } else if (e.key === '+' || e.key === '=') zoomBy(1.3);
+    else if (e.key === '-') zoomBy(0.77);
+    else if (e.key === 'Enter') choose(draw.pick(view(), s.W / 2, s.H / 2));
+    else return;
     e.preventDefault();
-    const maxZ = IS_MOBILE ? 1.35 : 1.65;
-    state.targetZoom = Math.max(0.82, Math.min(maxZ, state.targetZoom + (e.deltaY < 0 ? 0.12 : -0.12)));
-    state.idleTimer = 2.8;
-    ensureLoop();
-  };
-
-  zoomWrap.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-zoom]');
-    if (!btn) return;
-    const maxZ = IS_MOBILE ? 1.35 : 1.65;
-    state.targetZoom = Math.max(0.82, Math.min(maxZ, state.targetZoom + (btn.dataset.zoom === 'in' ? 0.18 : -0.18)));
-    state.idleTimer = 2.8;
-    ensureLoop();
+    if (m) { s.hover = draw.pick(view(), s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? `${CURRENCY_GEO[c.code]?.[3] ?? c.name}. ${plainStatusSentence(c)}` : ''; }
+    queue();
   });
+  host.addEventListener('blur', () => setHover(null));
 
-  const onVisibility = () => {
-    state.tabVisible = !document.hidden;
-    if (state.tabVisible && state.inView && state.externalVisible) ensureLoop();
+  const start = ({ items, mesh }) => {
+    if (dead) return;
+    s.items = items;
+    try { draw = createGl(canvas, mesh, items); } catch (e) { console.warn('WebGL2 not used:', e.message); }
+    if (!draw) { canvas.remove(); draw = createFlat(host, items); }
+    now = null; repaint();
   };
-
-  const onMessage = (ev) => {
-    const d = ev.data;
-    if (!d || d.type !== 'portfolio-embed-visibility') return;
-    state.externalVisible = Boolean(d.visible);
-    if (state.externalVisible && state.tabVisible && state.inView) {
-      renderFrame();
-      ensureLoop();
-    } else if (!state.externalVisible && state.rafId) {
-      cancelAnimationFrame(state.rafId);
-      state.rafId = null;
-    }
-  };
-
-  const onScroll = () => {
-    if (IS_MOBILE) state.scrollPauseUntil = performance.now() + 200;
-  };
-
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointerleave', onPointerLeave);
-  canvas.addEventListener('wheel', onWheel, { passive: false });
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('message', onMessage);
-  window.addEventListener('scroll', onScroll, { passive: true });
-
-  const ro = new ResizeObserver(() => resize());
-  ro.observe(container);
-
-  const io = new IntersectionObserver(
-    (entries) => {
-      state.inView = entries.some((en) => en.isIntersecting);
-      if (state.inView) ensureLoop();
-    },
-    { threshold: 0.04 }
-  );
-  io.observe(container);
-
-  // Initial size & lazy world-atlas boot
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); draw = null; });
+  canvas.addEventListener('webglcontextrestored', () => loadItems().then(start));
+  const ro = new ResizeObserver(resize); ro.observe(host);
+  const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) queue(); }); io.observe(host);
   resize();
-  loadWorldFeatures().then((feats) => {
-    if (state.destroyed) return;
-    state.worldFeatures = feats;
-    rebuildFillBuckets();
-    renderFrame();
-    ensureLoop();
-  });
+  loadItems().then(start).catch(() => make('p', 'globe3d__error', 'The map could not be loaded. The Explorer list holds the same data.'));
 
+  const getGeo = (code) => { const g = CURRENCY_GEO[code]; return g ? { lat: g[0], lon: g[1], city: g[2], country: g[3], region: g[4], coordStr: fmtCoord(g[0], g[1]) } : null; };
   return {
-    setCurrencies(list) {
-      state.currencies = list || [];
-      state.currMap = new Map(state.currencies.map((c) => [c.code, c]));
-      updateSelectedLabelContent();
-      rebuildFillBuckets();
-      renderFrame();
-      ensureLoop();
+    setCurrencies(list) { s.byCode = new Map((list ?? []).map((c) => [c.code, c])); repaint(); },
+    focusCurrency(code, instant = false, zoomIn = false) {
+      s.selected = code; setHover(null);
+      const g = getGeo(code);
+      if (g) focus(g.lon, g.lat, zoomIn ? Math.max(s.zoom, 1.35) : s.zoom); else queue();
+      return g;
     },
-    focusCurrency(code, pauseSpin = false, zoomIn = false) {
-      state.selectedCode = code;
-      state.hoveredCode = null;
-      hideTooltip();
-      updateSelectedLabelContent();
-      rebuildFillBuckets();
-      const g = CURRENCY_GEO[code];
-      if (g) {
-        if (pauseSpin) state.autoSpin = false;
-        flyTo(g[0], g[1]);
-        if (zoomIn && !isCoverSlot()) {
-          state.targetZoom = IS_MOBILE ? 1.26 : 1.44;
-        }
-      } else {
-        renderFrame();
-      }
-      return g ? { lat: g[0], lon: g[1], city: g[2], country: g[3], region: g[4], coordStr: fmtCoord(g[0], g[1]) } : null;
-    },
-    resetView() {
-      state.targetZoom = 1.0;
-      state.idleTimer = 3.0;
-      const g = CURRENCY_GEO[state.selectedCode];
-      if (g) flyTo(g[0], g[1]);
-      else flyTo(6, 100);
-      ensureLoop();
-    },
-    setLayerMode(mode) {
-      state.layerMode = mode === 'forecast' ? 'forecast' : 'spc';
-      rebuildFillBuckets();
-      renderFrame();
-    },
-    setSpcFilter(bucket) {
-      state.spcFilter = bucket || 'all';
-      rebuildFillBuckets();
-      renderFrame();
-    },
-    setAutoSpin(flag) {
-      state.autoSpin = Boolean(flag);
-      if (state.autoSpin) {
-        state.targetLat = null;
-        state.targetLon = null;
-        state.idleTimer = 0;
-        ensureLoop();
-      }
-    },
-    getAutoSpin() {
-      return state.autoSpin;
-    },
-    setTheme(isDarkMode) {
-      state.dark = Boolean(isDarkMode);
-      requestAnimationFrame(() => {
-        buildStaticCaches();
-        rebuildFillBuckets();
-        renderFrame();
-      });
-    },
-    resize() {
-      requestAnimationFrame(() => resize());
-    },
-    getGeo(code) {
-      const g = CURRENCY_GEO[code];
-      return g ? { lat: g[0], lon: g[1], city: g[2], country: g[3], region: g[4], coordStr: fmtCoord(g[0], g[1]) } : null;
-    },
-    destroy() {
-      state.destroyed = true;
-      if (state.rafId) cancelAnimationFrame(state.rafId);
-      ro.disconnect();
-      io.disconnect();
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointerleave', onPointerLeave);
-      canvas.removeEventListener('wheel', onWheel);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('message', onMessage);
-      window.removeEventListener('scroll', onScroll);
-    }
+    resetView() { const g = getGeo(s.selected); focus(g?.lon ?? 112, g?.lat ?? 4, 1); },
+    setLayerMode(mode) { s.mode = mode === 'country' ? 'country' : 'total'; repaint(); },
+    setSpcFilter(bucket) { s.filter = bucket || 'all'; repaint(); },
+    setTheme() { repaint(true); },
+    resize, getGeo,
+    destroy() { dead = true; ro.disconnect(); io.disconnect(); host.replaceChildren(); }
   };
 }
