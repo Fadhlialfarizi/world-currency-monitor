@@ -43,6 +43,7 @@ source("R/lib/spc_engine.R")
 source("R/lib/global_factors.R")
 source("R/lib/schema_validate.R")
 source("R/lib/audit_log.R")
+source("R/lib/vol_weights.R")
 
 args <- commandArgs(trailingOnly = TRUE)
 subset_arg <- grep("^--subset=", args, value = TRUE)
@@ -211,6 +212,13 @@ p1_reg  <- if (file.exists(p1_path)) {
 } else {
   list(calibrated_on = "", params = list())
 }
+# Weekly volatility weights (R/05_train_vol_weights.R); without them the combined band is left out
+vol_w <- if (file.exists("data/vol_weights.json")) {
+  tryCatch(fromJSON("data/vol_weights.json", simplifyVector = FALSE), error = function(e) NULL)
+} else {
+  NULL
+}
+
 n_workers <- min(8L, max(1L, parallel::detectCores(logical = FALSE) - 1L))
 if (is.na(n_workers) || n_workers < 1L) n_workers <- min(4L, max(1L, parallel::detectCores() - 1L))
 
@@ -634,6 +642,15 @@ model_one_currency <- function(code) {
                         sGARCH = "GARCH-t Standardized Residual (Phase I/II)",
                         if (isTRUE(mon$lock$model$use_log)) "Log-Innovation Residual (Phase I/II)" else "Nominal Residual (Phase I/II)")
 
+  # Six volatility models under the weekly learned weights, beside the models above
+  combined <- tryCatch({
+    xgb_m <- if (identical(vol_w$method, "xgboost")) xgboost::xgb.load("data/vol_weights_xgb.json") else NULL
+    combined_forecast(y_fit, vol_w, xgb_m, code, nu = as.numeric(sgarch_res$info$df_student %||% NA))
+  }, error = function(e) {
+    message(code, ": combined volatility left out: ", conditionMessage(e))
+    NULL
+  })
+
   # Align back to full n_days length for consistent frontend charting (pre-break padded cleanly)
   pad_left <- fit_start - 1L
   pad_vec  <- function(v, fill = 0) if (pad_left > 0L) c(rep(fill, pad_left), v) else v
@@ -940,8 +957,13 @@ model_one_currency <- function(code) {
       lo95             = fc_best$lo95, hi95 = fc_best$hi95,
       rw_drift         = round(rwd_pt, dig),
       vol_forecast_pct = vol_fc_pct,
-      conformal        = conf_fc
-    )
+      conformal        = conf_fc,
+      combined         = if (is.null(combined)) NULL else c(
+        list(vol_pct = round(combined$forecast$vol_pct, 4)), sanitize_fc(combined$forecast, dig))
+    ),
+    vol_weights = if (is.null(combined)) NULL else list(
+      method = vol_w$method, trained_on = vol_w$trained_on,
+      weights = as.list(round(combined$weights, 4)), qlike = vol_w$qlike)
   )
 
   list(
@@ -1133,6 +1155,7 @@ summary_obj <- list(
     today_action_alerts   = n_act_today,
     expected_2s_alerts    = if (!is.null(mt_meta)) mt_meta$expected_2s else round(n_active * 0.0455, 2),
     expected_3s_alerts    = if (!is.null(mt_meta)) mt_meta$expected_3s else round(n_active * 0.0027, 2),
+    vol_weight_method     = vol_w$method,
     typical_2s_alerts     = if (!is.null(mt_meta)) mt_meta$typical_2s else NULL,
     fdr_q10_alerts        = if (!is.null(mt_meta)) mt_meta$fdr_q10_count else 0L,
     fdr_q05_alerts        = if (!is.null(mt_meta)) mt_meta$fdr_q05_count else 0L,

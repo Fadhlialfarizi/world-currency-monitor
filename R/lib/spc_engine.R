@@ -149,9 +149,9 @@ estimate_phase1_params <- function(res_vec, phase2_len = 60L, is_garch_std = FAL
 # The model behind the chart sees Phase I data only. Its coefficients are stored and
 # later days are filtered through them, so every Phase II residual is a true
 # one-step-ahead error. Fallback order: preferred GARCH, the other GARCH, ARIMA.
-garch_spec_for <- function(type, p, q, fixed = list()) {
+garch_spec_for <- function(type, p, q, fixed = list(), targeting = FALSE) {
   rugarch::ugarchspec(
-    variance.model = list(model = type, garchOrder = c(1, 1)),
+    variance.model = list(model = type, garchOrder = c(1, 1), variance.targeting = targeting),
     mean.model = list(armaOrder = c(p, q), include.mean = TRUE),
     distribution.model = "std", fixed.pars = fixed
   )

@@ -1,5 +1,5 @@
 pkgs <- c("forecast","tseries","lmtest","rugarch","fracdiff","KFAS",
-          "changepoint","strucchange","future","future.apply","jsonlite","testthat")
+          "changepoint","strucchange","future","future.apply","jsonlite","testthat","xgboost")
 vers <- vapply(pkgs, function(p) as.character(packageVersion(p)), character(1))
 pkg_list <- setNames(lapply(pkgs, function(p) {
   list(Package = p, Version = vers[[p]], Source = "Repository", Repository = "CRAN")
