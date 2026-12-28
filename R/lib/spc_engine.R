@@ -69,7 +69,9 @@ compute_fattail_limits <- function(z_phase1, nu = NA_real_) {
 # Performs 1-pass trimming of extreme |z| > 3.5 shocks in Phase I so baseline
 # location & scale are not inflated by past crises.
 phase1_length <- function(n, phase2_len = 60L) {
-  max(30L, n - min(as.integer(phase2_len), max(20L, floor(n * 0.25))))
+  p1 <- max(30L, n - min(as.integer(phase2_len), max(20L, floor(n * 0.25))))
+  # a short series still leaves its last day for Phase II
+  as.integer(max(1L, min(p1, n - 1L)))
 }
 
 estimate_phase1_params <- function(res_vec, phase2_len = 60L, is_garch_std = FALSE, nu = NA_real_,
@@ -244,7 +246,7 @@ monitor_phase2 <- function(y, dates, lock = NULL, break_date = "", prefer = "sGA
   }
   if (lock$model$type == "arima") est$z[seq_len(max(1L, unlist(lock$model$order)[2L]))] <- 0
   est$z[!is.finite(est$z)] <- 0
-  z2 <- abs(est$z[(p1_n + 1L):n])
+  z2 <- abs(est$z[seq_len(n) > p1_n])
   list(est = est, raw = out$raw, lock = lock, reused = reuse, p1_n = p1_n,
        alarms = list(days = n - p1_n, warn = sum(z2 > est$limits$fattail_warn), crit = sum(z2 > est$limits$fattail_crit),
                      warn_nominal_pct = 4.55, crit_nominal_pct = 0.27))

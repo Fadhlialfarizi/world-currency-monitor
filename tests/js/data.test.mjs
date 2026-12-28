@@ -29,6 +29,19 @@ test('a dollar peg seen from another base inherits that base\'s uncertainty', ()
   assert.ok(Math.abs(width(convertDetailToBase(peg, 'IDR', b).detail.forecast) - 0.05) < 1e-9);
 });
 
+test('with a wilder base, every model keeps its own band in the cross rate', () => {
+  const quote = make('SAR', ra.map(() => 0), 3.75, 1e-5), base = make('IDR', rb, 18000);
+  const spot = base.spot;
+  quote.models.garch = { id: 'garch', fc: quote.models.arima.fc };
+  base.models.garch = { id: 'garch', fc: band(spot, 0.08, 0.12) };
+  const m = convertDetailToBase(quote, 'IDR', base).detail.models;
+  assert.ok(Math.abs(width(m.arima.fc) - 0.05) < 1e-9);
+  assert.ok(Math.abs(width(m.garch.fc) - 0.12) < 1e-9);
+  // a model that the base does not have falls back to the base's published band
+  delete base.models.garch;
+  assert.ok(Math.abs(width(convertDetailToBase(quote, 'IDR', base).detail.models.garch.fc) - 0.05) < 1e-9);
+});
+
 test('the base against itself is exactly one', () => {
   const b = make('EUR', rb, 1);
   const f = convertDetailToBase(b, 'EUR', b).detail.forecast;

@@ -1062,12 +1062,12 @@ staging_dir <- if (is_subset_run) "docs/data/.staging_subset" else "docs/data/.s
 unlink(staging_dir, recursive = TRUE, force = TRUE)
 dir.create(file.path(staging_dir, "currencies"), recursive = TRUE, showWarnings = FALSE)
 
-# Persist Phase I models
+# Phase I models for the next run
+state_files <- character()
 if (!is_subset_run) {
   p1_out <- list(schema_version = SCHEMA_VERSION, calibrated_on = latest_date_chr,
                  params = merge_phase1_locks(p1_reg$params, results_list))
-  write_json(p1_out, paste0(p1_path, ".tmp"), auto_unbox = TRUE, na = "null", digits = NA)
-  file.rename(paste0(p1_path, ".tmp"), p1_path)
+  state_files <- c(state_files, stage_state(p1_out, p1_path, digits = NA))
 }
 
 # Write per-currency minified JSONs into staging
@@ -1084,7 +1084,7 @@ anom_obj <- list(
   anomalies      = head(clean$anomalies, 200L)
 )
 if (!is_subset_run) {
-  write_json(anom_obj, "data/data_anomalies.json", auto_unbox = TRUE, na = "null", pretty = TRUE)
+  state_files <- c(state_files, stage_state(anom_obj, "data/data_anomalies.json", pretty = TRUE))
 }
 write_page_json(anom_obj, file.path(staging_dir, "anomalies.json"))
 
@@ -1121,7 +1121,7 @@ if (!is_subset_run && length(audit_today_fc) > 0L) {
     audit_log$snapshots[[length(audit_log$snapshots) + 1L]] <- today_entry
   }
   if (length(audit_log$snapshots) > 90L) audit_log$snapshots <- tail(audit_log$snapshots, 90L)
-  write_json(audit_log, audit_path, auto_unbox = TRUE, na = "null", pretty = TRUE)
+  state_files <- c(state_files, stage_state(audit_log, audit_path, pretty = TRUE))
 }
 
 audit_rows <- build_audit_rows(audit_log$snapshots, clean$series, dates_chr)
@@ -1213,7 +1213,7 @@ if (is_subset_run) {
               vchk$ok, vchk$n_currencies, paste(vchk$errors, collapse = "; ")))
   unlink(staging_dir, recursive = TRUE, force = TRUE)
 } else {
-  atomic_commit_staged_data(staging_dir, target_dir = "docs/data")
+  atomic_commit_staged_data(staging_dir, target_dir = "docs/data", state_files = state_files)
 }
 
 cat("====================================================================\n")

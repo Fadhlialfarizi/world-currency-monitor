@@ -70,3 +70,18 @@ test_that("a currency without a lock today keeps its stored Phase I model", {
   expect_true(monitor_phase2(y[1:390], days[1:390], lock = reg$CCC)$reused)
   expect_length(merge_phase1_locks(NULL, list(AAA = list(p1_lock = NULL))), 0)
 })
+
+test_that("a short series keeps Phase I inside the data and has a valid Phase II", {
+  for (k in c(2L, 20L, 29L, 30L, 31L, 45L, 120L)) {
+    p1 <- phase1_length(k)
+    expect_true(p1 >= 1L && p1 < k, info = k)
+  }
+  for (k in c(24L, 30L, 40L)) {
+    m <- monitor_phase2(y[1:k], days[1:k])
+    expect_false(is.na(m$lock$phase1_end), info = k)
+    expect_length(m$est$z, k)
+    expect_true(all(is.finite(m$est$z)), info = k)
+    expect_equal(m$alarms$days, k - m$p1_n)
+    expect_lte(m$alarms$warn, m$alarms$days)
+  }
+})

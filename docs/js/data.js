@@ -299,19 +299,24 @@ export const MODEL_ORDER = ['arima', 'garch', 'gjr_garch', 'ets', 'theta', 'kfas
  */
 export function resolveActiveModelView(detail, activeModelIds) {
   if (!detail || !detail.models) return null;
-  const availableIds = MODEL_ORDER.filter((id) => detail.models[id] && detail.models[id].available !== false);
+  // a model without a forecast path cannot be shown or blended
+  const availableIds = MODEL_ORDER.filter((id) => detail.models[id] && detail.models[id].available !== false && Array.isArray(detail.models[id].fc?.point));
+  if (!availableIds.length) return null;
   let ids = (activeModelIds || []).filter((id) => availableIds.includes(id));
   if (!ids.length) {
     const rec = detail.recommended_model;
-    ids = availableIds.includes(rec) ? [rec] : [availableIds[0] || 'arima'];
+    ids = availableIds.includes(rec) ? [rec] : [availableIds[0]];
   }
 
   const mods = ids.map((id) => detail.models[id]);
   const k = mods.length;
+  // Mean of the members that have a value at step i
   const avgArr = (getter) => {
-    const first = getter(mods[0]);
-    if (!Array.isArray(first)) return [];
-    return first.map((_, i) => mods.reduce((acc, m) => acc + Number(getter(m)[i] || 0), 0) / k);
+    const rows = mods.map(getter).filter(Array.isArray);
+    return Array.from({ length: Math.max(0, ...rows.map((r) => r.length)) }, (_, i) => {
+      const v = rows.map((r) => r[i]).filter((x) => x !== null && Number.isFinite(Number(x))).map(Number);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    });
   };
 
   const fc = {
@@ -327,7 +332,8 @@ export function resolveActiveModelView(detail, activeModelIds) {
   let rmse1d = mods[0].rmse_1d;
 
   let memberMape1d = null;
-  if (k > 1 && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.some(Number)) {
+  const scored = mods.every((m) => Array.isArray(m.oos_pred_1d) && Array.isArray(m.oos_pred_30d));
+  if (k > 1 && scored && Array.isArray(detail.oos_actual_30d) && detail.oos_actual_30d.some(Number)) {
     // A blend has no cross-validation record, so it and its members are scored on the same last 30 days
     const act = detail.oos_actual_30d;
     // Every metric uses the same days: a missing or zero rate is not an observation
@@ -392,10 +398,12 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
   const sdBase = dailySd(baseHist);
   const useBase = sdBase > sdQuote;
   const widen = dailySd(crossActual) / (Math.max(sdQuote, sdBase) || 1);
-  const crossFc = (f) => {
+  // baseFor is the base currency's band from the same model
+  const crossFc = (f, baseFor) => {
+    if (!f?.point) return f;
     const point = divArr(f.point, baseFc);
     if (isSelf) return { ...f, point, lo80: point, hi80: point, lo95: point, hi95: point };
-    const ref = useBase ? baseDetail.forecast : f;
+    const ref = useBase ? (baseFor?.point ? baseFor : baseDetail.forecast) : f;
     // a high base rate means a low cross rate, so the base's upper edge gives the lower one
     const edge = (side) => point.map((p, i) => p * Math.pow(useBase ? ref.point[i] / ref[side][i] : ref[side][i] / ref.point[i], widen));
     return {
@@ -406,7 +414,7 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
   };
 
   const convModels = {};
-  for (const [id, m] of Object.entries(detail.models || {})) convModels[id] = { ...m, fc: crossFc(m.fc) };
+  for (const [id, m] of Object.entries(detail.models || {})) convModels[id] = { ...m, fc: crossFc(m.fc, baseDetail.models?.[id]?.fc) };
 
   return {
     baseCode,
@@ -425,7 +433,7 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
       forecast: {
         ...crossFc(detail.forecast),
         rw_drift: divArr(detail.forecast.rw_drift, baseFc),
-        conformal: detail.forecast.conformal?.point ? crossFc(detail.forecast.conformal) : null
+        conformal: detail.forecast.conformal?.point ? crossFc(detail.forecast.conformal, baseDetail.forecast.conformal) : null
       }
     }
   };
