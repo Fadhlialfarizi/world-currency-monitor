@@ -33,9 +33,9 @@
   <link rel="stylesheet" href="css/fonts.css?v=1" />
 
   <!-- Modular Design System CSS -->
-  <link rel="stylesheet" href="css/tokens.css?v=29" />
-  <link rel="stylesheet" href="css/base.css?v=29" />
-  <link rel="stylesheet" href="css/components.css?v=32" />
+  <link rel="stylesheet" href="css/tokens.css?v=30" />
+  <link rel="stylesheet" href="css/base.css?v=30" />
+  <link rel="stylesheet" href="css/components.css?v=33" />
 </head>
 <body class="is-cover-open">
   <a href="#main-content" class="skip-link">Skip to dashboard</a>
@@ -328,29 +328,25 @@
                       <span style="opacity:0.35;" aria-hidden="true">·</span>
                       <span id="globe-hud-loc">Indonesia (Jakarta)</span>
                     </div>
-                    <span id="globe-hud-coords" class="globe-hud__sub mono">Drag to spin · Click country</span>
+                    <span id="globe-hud-coords" class="globe-hud__sub mono">Drag to turn, click a country</span>
                   </div>
                 </div>
 
                 <div class="globe-controls">
-                  <div role="group" aria-label="Globe color layer" class="segmented">
-                    <button type="button" data-globe-layer="spc" aria-pressed="true" class="globe-layer-btn segmented__btn">Stability</button>
-                    <button type="button" data-globe-layer="forecast" aria-pressed="false" class="globe-layer-btn segmented__btn">30d Outlook</button>
+                  <div role="group" aria-label="Globe color layer" id="globe-layer-group" class="segmented" hidden>
+                    <button type="button" data-globe-layer="total" aria-pressed="true" class="globe-layer-btn segmented__btn">Whole move</button>
+                    <button type="button" data-globe-layer="country" aria-pressed="false" class="globe-layer-btn segmented__btn">Country part</button>
                   </div>
                   <button type="button" id="globe-refocus-btn" class="btn btn--subtle btn--sm" title="Reset globe view">
                     <span data-icon="crosshair" data-icon-size="13"></span>
                     <span>Center</span>
-                  </button>
-                  <button type="button" class="globe-spin-btn chip" aria-pressed="false" title="Toggle auto-rotation">
-                    <span data-icon="orbit" data-icon-size="13"></span>
-                    <span>Spin</span>
                   </button>
                 </div>
               </div>
 
               <div class="globe-canvas-wrap">
                 <div id="dashboard-globe-mount" class="globe-mount-slot">
-                  <div id="currency-globe-canvas" aria-label="Interactive 3D world currency stability globe. Drag to rotate, click a country to focus and zoom."></div>
+                  <div id="currency-globe-canvas"></div>
                 </div>
               </div>
 
@@ -982,6 +978,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=31"></script>
+  <script type="module" src="js/app.js?v=32"></script>
 </body>
 </html>

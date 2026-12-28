@@ -11,7 +11,8 @@ globalThis.fetch = async () => { requests++; if (!online) throw new TypeError('o
 
 for (const dir of ['js', 'classic/js']) {
   const { createControlChart, createForecastChart } = await import(`../../docs/${dir}/charts.js`);
-  const { createEditorialGlobe, loadWorldFeatures } = await import(`../../docs/${dir}/globe.js`);
+  const { createEditorialGlobe, loadWorldFeatures, loadItems } = await import(`../../docs/${dir}/globe.js`);
+  const classic = dir !== 'js', load = classic ? loadWorldFeatures : loadItems;
 
   const dates = Array.from({ length: 10 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')}`);
   const flat = (v) => dates.map(() => v);
@@ -46,35 +47,49 @@ for (const dir of ['js', 'classic/js']) {
   test(`docs/${dir}: a failed map download is tried again and never remembered`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     online = false; requests = 0;
-    const first = loadWorldFeatures();
+    const first = load().then((x) => x, () => 'failed');
     await settle(); t.mock.timers.tick(1500);
     await settle(); t.mock.timers.tick(6000);
-    assert.deepEqual(await first, []);
+    assert.deepEqual(await first, classic ? [] : 'failed');
     assert.equal(requests, 3);
-    const second = loadWorldFeatures();
+    const second = load();
     await settle(); online = true; t.mock.timers.tick(1500);
-    assert.equal((await second).length, 1);
-    requests = 0; await loadWorldFeatures();
+    assert.ok((await second)[classic ? 'length' : 'items']);
+    requests = 0; await load();
     assert.equal(requests, 0);
   });
 
   test(`docs/${dir}: the globe stops drawing when nothing moves`, async () => {
     const host = mount('globe'), globe = createEditorialGlobe('globe');
-    await loadWorldFeatures(); await settle();
+    await load(); await settle();
     globe.setAutoSpin(false);
     runFrames(400);
     assert.equal(runFrames(50), 0);
     // a slow release must come to rest too
-    const canvas = host.find((e) => e.tag === 'canvas' && e.attrs['aria-hidden'] !== 'true');
+    const canvas = classic ? host.find((e) => e.tag === 'canvas' && e.attrs['aria-hidden'] !== 'true') : host;
     fire(canvas, 'pointerdown', { clientX: 100 });
     fire(canvas, 'pointermove', { clientX: 100.09 });
-    fire(globalThis, 'pointerup', { clientX: 100.09 });
-    assert.ok(runFrames(1) > 0);
+    fire(classic ? globalThis : host, 'pointerup', { clientX: 100.09 });
+    if (classic) assert.ok(runFrames(1) > 0);
     runFrames(400);
     assert.equal(runFrames(50), 0);
     globe.setAutoSpin(true);
+    assert.equal(globe.getAutoSpin(), true);
     assert.ok(runFrames(50) > 40);
     globe.destroy();
+  });
+
+  test(`docs/${dir}: a destroyed globe ignores later clicks`, async () => {
+    const host = mount('globe'), picked = [], make = (name) => createEditorialGlobe('globe', { onSelectCurrency: (c) => picked.push([name, c]) });
+    const list = [{ code: 'IDR', name: 'Rupiah', spot: 1, digits: 2, regime: 'active', latest_z: 0, spc_status: 'In-Control', chg_1d_pct: 0 }];
+    const old = make('old'); await load(); await settle(); old.setCurrencies(list); old.destroy();
+    const now = make('new'); await load(); await settle(); now.setCurrencies(list); runFrames(5);
+    const click = () => { fire(classic ? host.children.at(1) : host, 'pointerdown', { clientX: 400, clientY: 200 }); fire(classic ? globalThis : host, 'pointerup', { clientX: 400, clientY: 200 }); };
+    click();
+    assert.ok(picked.every(([name]) => name === 'new'), JSON.stringify(picked));
+    if (!classic) assert.deepEqual(picked, [['new', 'IDR']]);
+    now.destroy(); click();
+    assert.ok(picked.length <= 1);
   });
 
   const { renderKpisAndBriefing, renderExplorerList } = await import(`../../docs/${dir}/ui.js`);

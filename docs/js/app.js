@@ -22,7 +22,7 @@ import {
   convertDetailToBase,
   invertDetailQuote
 } from './data.js?v=11';
-import { createEditorialGlobe } from './globe.js?v=30';
+import { createEditorialGlobe } from './globe.js?v=31';
 import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=19';
 import {
   el,
@@ -77,7 +77,7 @@ const state = {
   simUsd: 1000,
   activeTab: 'ooc',
   fcTableMode: 'weekly',
-  globeLayer: 'spc',
+  globeLayer: 'total',
   globeSpcFilter: 'all',
   fcChart: null,
   spcChart: null,
@@ -392,17 +392,13 @@ function updateGlobeHud(code, pauseSpin = false, zoomIn = false) {
     const locEl = el('globe-hud-loc');
     const cEl = el('globe-hud-coords');
     if (locEl) locEl.textContent = `${geo.country} (${geo.city})`;
-    if (cEl) cEl.textContent = `${geo.coordStr} · Drag to spin · Click country`;
+    if (cEl) cEl.textContent = `${geo.coordStr} · Drag to turn, click a country`;
   }
   const pill = el('globe-hud-status-pill');
   if (curr && pill) {
     const sm = statusMeta(curr.spc_status, curr.regime);
     pill.className = `status-badge ${sm.badgeClass}`;
     pill.innerHTML = `<span class="status-badge__glyph" aria-hidden="true">${sm.glyph}</span>${sm.label}`;
-  }
-  if (state.globe) {
-    const spinning = String(state.globe.getAutoSpin());
-    document.querySelectorAll('.globe-spin-btn').forEach((b) => b.setAttribute('aria-pressed', spinning));
   }
 }
 
@@ -898,14 +894,6 @@ function wireEvents() {
       }
     });
   }
-  document.querySelectorAll('.globe-spin-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!state.globe) return;
-      const next = !state.globe.getAutoSpin();
-      state.globe.setAutoSpin(next);
-      document.querySelectorAll('.globe-spin-btn').forEach((b) => b.setAttribute('aria-pressed', String(next)));
-    });
-  });
 
   document.querySelectorAll('.hero-coin').forEach((btn) => btn.addEventListener('click', () => selectCurrency(btn.dataset.quickCode, false, false)));
   el('currency-ticker').addEventListener('click', (e) => {
@@ -1123,8 +1111,7 @@ async function loadAll() {
     }
     if (state.globe) {
       state.globe.setCurrencies(data.currencies);
-      const spinning = String(state.globe.getAutoSpin());
-      document.querySelectorAll('.globe-spin-btn').forEach((b) => b.setAttribute('aria-pressed', spinning));
+      el('globe-layer-group').hidden = !data.currencies.some((c) => c.factor_verdict && Number.isFinite(c.country_z));
     }
 
     const hash = (window.location.hash || '').replace('#', '').toUpperCase();
