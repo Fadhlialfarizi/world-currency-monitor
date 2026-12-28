@@ -37,3 +37,15 @@ test_that("global_factors.json and cv_summary.json satisfy schema v3.0 invariant
     expect_true(cv$summary$conformal_cov_95 >= 82 && cv$summary$conformal_cov_95 <= 100)
   }
 })
+
+test_that("a missing value reaches the page as null, never as an empty object", {
+  f <- tempfile(fileext = ".json")
+  write_page_json(list(vol_weights = NULL, forecast = list(combined = NULL, point = 1.5), beta = NA_real_), f)
+  expect_equal(readLines(f, warn = FALSE), '{"vol_weights":null,"forecast":{"combined":null,"point":1.5},"beta":null}')
+  # and the pipeline has no other way to write a page file
+  code <- paste(readLines("../../R/02_global_fx_pipeline.R"), collapse = "\n")
+  calls <- regmatches(code, gregexpr("[a-z_]*json\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\)", code, perl = TRUE))[[1L]]
+  staged <- grep("staging_dir", calls, value = TRUE)
+  expect_gte(length(staged), 5L)
+  expect_true(all(startsWith(staged, "write_page_json(")), info = paste(staged, collapse = "\n"))
+})
