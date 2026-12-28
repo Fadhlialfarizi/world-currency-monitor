@@ -110,12 +110,16 @@ function buildMesh(items) {
 }
 
 let atlas = null;
-/** One item per map shape; currencies whose land is too small to see also get a hexagon. */
-function loadItems() {
+const RETRY_MS = [1500, 6000];
+/**
+ * Only a loaded map is remembered: a failed try is repeated twice and never blocks a later one.
+ * One item per map shape; currencies whose land is too small to see also get a hexagon.
+ */
+export function loadItems(tries = 0) {
   atlas ??= Promise.all([
     window.topojson ?? new Promise((ok, no) => {
       const s = document.createElement('script');
-      s.src = 'vendor/topojson-client.min.js'; s.onload = ok; s.onerror = no; document.head.append(s);
+      s.src = 'vendor/topojson-client.min.js'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(`Could not load ${s.src}`)); }; document.head.append(s);
     }),
     fetch('vendor/countries.json').then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json(); })
   ]).then(([, topo]) => {
@@ -133,6 +137,10 @@ function loadItems() {
       items.push({ code, polygons: [[ring]], dot: true });
     }
     return { items, mesh: buildMesh(items) };
+  }).catch((e) => {
+    atlas = null;
+    if (tries >= RETRY_MS.length) throw e;
+    return new Promise((done) => { setTimeout(done, RETRY_MS[tries]); }).then(() => loadItems(tries + 1));
   });
   return atlas;
 }
@@ -277,6 +285,8 @@ export function createEditorialGlobe(containerId, options = {}) {
 
   const s = { items: [], byCode: new Map(), selected: null, hover: null, mode: 'total', filter: 'all', lon: 112, lat: 4, zoom: 1, W: 0, H: 0 };
   let draw = null, now = null, from = null, to = null, morph = 0, turn = null, spin = null, queued = false, seen = true, dead = false;
+  let auto = false, rest = 0, tick = 0; // slow rotation, off until a caller turns it on; it waits after every interaction
+  const off = new AbortController(), on = { signal: off.signal };
 
   const view = () => {
     const a = -s.lon * RAD, b = s.lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
@@ -304,7 +314,11 @@ export function createEditorialGlobe(containerId, options = {}) {
       move(spin.x * dt, spin.y * dt);
       spin.x *= Math.exp(-dt / 320); spin.y *= Math.exp(-dt / 320);
       if (Math.hypot(spin.x, spin.y) < 0.004) spin = null; else busy = true;
+    } else if (auto) {
+      if (!ptr.size && t > rest) move(0.0034 * Math.min(40, t - tick), 0);
+      busy = true;
     }
+    tick = t;
     if (s.W && s.H) draw.draw(view());
     if (busy) queue();
   }
@@ -324,7 +338,7 @@ export function createEditorialGlobe(containerId, options = {}) {
   }
 
   function focus(lon, lat, zoom = s.zoom) {
-    spin = null;
+    spin = null; rest = performance.now() + 4500;
     const d = [wrap(lon - s.lon), clamp(lat, -70, 70) - s.lat, clamp(zoom, ...ZOOM) - s.zoom];
     if (reduced()) { move(d[0], d[1]); s.zoom += d[2]; turn = null; } else turn = { lon: s.lon, lat: s.lat, zoom: s.zoom, d, t0: performance.now() };
     queue();
@@ -361,7 +375,7 @@ export function createEditorialGlobe(containerId, options = {}) {
     if (e.target.closest('button') || !draw) return;
     ptr.set(e.pointerId, xy(e)); moved = ptr.size > 1 ? 99 : 0; spin = turn = null; last = { t: e.timeStamp, x: 0, y: 0 };
     host.setPointerCapture?.(e.pointerId);
-  });
+  }, on);
   host.addEventListener('pointermove', (e) => {
     if (!draw) return;
     const p = xy(e), was = ptr.get(e.pointerId);
@@ -377,17 +391,18 @@ export function createEditorialGlobe(containerId, options = {}) {
     const dt = Math.max(1, e.timeStamp - last.t);
     last = { t: e.timeStamp, x: 0.6 * last.x - (0.4 * dx * k) / dt, y: 0.6 * last.y + (0.4 * dy * k) / dt };
     queue();
-  });
+  }, on);
   const release = (e) => {
+    rest = performance.now() + 3200;
     if (!ptr.delete(e.pointerId) || ptr.size || e.type === 'pointercancel') return;
     if (moved < 5) choose(draw.pick(view(), ...xy(e)));
     else if (e.timeStamp - last.t < 60 && !reduced()) { spin = { x: last.x, y: last.y, t: performance.now() }; queue(); }
   };
-  host.addEventListener('pointerup', release);
-  host.addEventListener('pointercancel', release);
-  host.addEventListener('pointerleave', () => { if (!ptr.size) setHover(null); });
+  host.addEventListener('pointerup', release, on);
+  host.addEventListener('pointercancel', release, on);
+  host.addEventListener('pointerleave', () => { if (!ptr.size) setHover(null); }, on);
   // The wheel scrolls the page; Ctrl + wheel or a trackpad pinch zooms
-  host.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); s.zoom = clamp(s.zoom * Math.exp(-e.deltaY / 200), ...ZOOM); turn = null; queue(); } }, { passive: false });
+  host.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); s.zoom = clamp(s.zoom * Math.exp(-e.deltaY / 200), ...ZOOM); turn = null; queue(); } }, { passive: false, signal: off.signal });
   zoomBox.addEventListener('click', (e) => { const f = Number(e.target.closest('[data-zoom]')?.dataset.zoom); if (f) zoomBy(f); });
   host.addEventListener('keydown', (e) => {
     if (e.target !== host || e.altKey || e.ctrlKey || e.metaKey || !draw) return;
@@ -399,8 +414,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     e.preventDefault();
     if (m) { s.hover = draw.pick(view(), s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? `${CURRENCY_GEO[c.code]?.[3] ?? c.name}. ${plainStatusSentence(c)}` : ''; }
     queue();
-  });
-  host.addEventListener('blur', () => setHover(null));
+  }, on);
+  host.addEventListener('blur', () => setHover(null), on);
 
   const start = ({ items, mesh }) => {
     if (dead) return;
@@ -409,12 +424,12 @@ export function createEditorialGlobe(containerId, options = {}) {
     if (!draw) { canvas.remove(); draw = createFlat(host, items); }
     now = null; repaint();
   };
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); draw = null; });
-  canvas.addEventListener('webglcontextrestored', () => loadItems().then(start));
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); draw = null; }, on);
+  canvas.addEventListener('webglcontextrestored', () => loadItems().then(start), on);
   const ro = new ResizeObserver(resize); ro.observe(host);
   const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) queue(); }); io.observe(host);
   resize();
-  loadItems().then(start).catch(() => make('p', 'globe3d__error', 'The map could not be loaded. The Explorer list holds the same data.'));
+  loadItems().then(start).catch(() => dead || make('p', 'globe3d__error', 'The map could not be loaded. The Explorer list holds the same data.'));
 
   const getGeo = (code) => { const g = CURRENCY_GEO[code]; return g ? { lat: g[0], lon: g[1], city: g[2], country: g[3], region: g[4], coordStr: fmtCoord(g[0], g[1]) } : null; };
   return {
@@ -430,6 +445,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     setSpcFilter(bucket) { s.filter = bucket || 'all'; repaint(); },
     setTheme() { repaint(true); },
     resize, getGeo,
-    destroy() { dead = true; ro.disconnect(); io.disconnect(); host.replaceChildren(); }
+    setAutoSpin(flag) { auto = Boolean(flag); rest = 0; tick = performance.now(); queue(); },
+    getAutoSpin() { return auto; },
+    destroy() { dead = true; auto = false; off.abort(); ro.disconnect(); io.disconnect(); host.replaceChildren(); }
   };
 }
