@@ -26,3 +26,16 @@ test('the naive baseline is in the table exactly once, whether or not the model 
   assert.equal(count({ arima: model('arima'), naive: naive(false) }), 1);
   assert.equal(count({ arima: model('arima'), naive: naive(true) }), 1);
 });
+
+test('a model without a forecast path is left out of a blend instead of crashing it', () => {
+  const at = (p) => ({ fc: { point: [p], lo80: [p], hi80: [p], lo95: [p], hi95: [p] } });
+  const models = { arima: model('arima', at(10)), ets: model('ets', at(20)), theta: model('theta', { fc: {} }), kfas: model('kfas', { fc: null }) };
+  const v = resolveActiveModelView({ digits: 2, recommended_model: 'theta', models }, ['theta', 'arima', 'kfas', 'ets']);
+  assert.deepEqual(v.ids, ['arima', 'ets']);
+  assert.deepEqual(v.fc.point, [15]);
+  assert.deepEqual(resolveActiveModelView({ digits: 2, recommended_model: 'theta', models }, []).ids, ['arima']);
+  assert.equal(resolveActiveModelView({ models: { theta: models.theta } }, ['theta']), null);
+  // one member without test forecasts: still no crash
+  const half = { digits: 2, oos_actual_30d: [1], models: { arima: model('arima', { ...at(10), oos_pred_1d: [1], oos_pred_30d: [1] }), ets: models.ets } };
+  assert.deepEqual(resolveActiveModelView(half, ['arima', 'ets']).fc.point, [15]);
+});
