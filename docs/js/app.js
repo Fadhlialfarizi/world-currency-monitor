@@ -22,8 +22,8 @@ import {
   convertDetailToBase,
   invertDetailQuote
 } from './data.js?v=11';
-import { createEditorialGlobe } from './globe.js?v=29';
-import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=18';
+import { createEditorialGlobe } from './globe.js?v=30';
+import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=19';
 import {
   el,
   renderKpisAndBriefing,
@@ -36,7 +36,7 @@ import {
   renderSimulator,
   renderTables,
   renderComparisonUI
-} from './ui.js?v=30';
+} from './ui.js?v=31';
 import { icon } from './icons.js';
 
 const state = {
@@ -111,8 +111,6 @@ const prefersReducedMotion = () =>
 
 let isViewTransitioning = false;
 
-let coverVideoCtrl = null;
-
 function initCoverEntrance() {
   const root = document.documentElement;
   if (!root.classList.contains('entry-pending')) return;
@@ -142,32 +140,6 @@ function initCoverEntrance() {
   }
 }
 
-function initCoverVideo() {
-  const v = el('vaultraCoverVid');
-  if (!v) return null;
-
-  if (prefersReducedMotion()) {
-    v.removeAttribute('autoplay');
-    v.pause();
-    return { pauseAll() {}, resumeActive() {} };
-  }
-
-  const reveal = () => v.classList.add('is-on');
-  if (v.readyState >= 2) reveal();
-  else v.addEventListener('loadeddata', reveal, { once: true });
-
-  const play = () => {
-    const p = v.play();
-    if (p && p.catch) p.catch(() => {});
-  };
-  play();
-
-  return {
-    pauseAll() { v.pause(); },
-    resumeActive() { play(); }
-  };
-}
-
 function setNavOpen(navId, burgerId, open) {
   const nav = el(navId);
   const burger = el(burgerId);
@@ -191,7 +163,7 @@ function redrawActivePage(target, opts = {}) {
     else if (state.explorerView === 'stability' && state.spcChart) state.spcChart.redraw();
     else if (state.explorerView === 'reports' && state.covChart && state.activeTab === 'backtest') state.covChart.redraw();
   } else if (target === 'compare' && state.cmpChart) {
-    state.cmpChart.redraw();
+    refreshComparison();
   }
 }
 
@@ -251,7 +223,6 @@ function switchPage(pageId, opts = {}) {
   else tx = (PAGE_ORDER[target] > PAGE_ORDER[prev]) ? 'slide-fwd' : 'slide-back';
 
   const mainEl = el('main-content');
-  const veil = el('page-morph-veil');
   const prevSec = document.querySelector(`.dash-page[data-page="${prev}"]`);
   const nextSec = document.querySelector(`.dash-page[data-page="${target}"]`);
 
@@ -260,7 +231,6 @@ function switchPage(pageId, opts = {}) {
     pageTransitionTimer = null;
   }
   document.querySelectorAll('.dash-page').forEach((s) => s.classList.remove('is-page-leaving', 'is-page-entering'));
-  if (veil) veil.classList.remove('is-morphing-fwd', 'is-morphing-back');
 
   state.activePage = target;
   if (mainEl) mainEl.dataset.transition = tx;
@@ -288,10 +258,6 @@ function switchPage(pageId, opts = {}) {
   if (nextSec) {
     nextSec.classList.add('is-active-page', 'is-page-entering');
   }
-  if (veil && (tx === 'morph-fwd' || tx === 'morph-back')) {
-    void veil.offsetWidth;
-    veil.classList.add(tx === 'morph-fwd' ? 'is-morphing-fwd' : 'is-morphing-back');
-  }
 
   requestAnimationFrame(() => redrawActivePage(target, opts));
 
@@ -299,7 +265,6 @@ function switchPage(pageId, opts = {}) {
   pageTransitionTimer = setTimeout(() => {
     if (prevSec) prevSec.classList.remove('is-page-leaving');
     if (nextSec) nextSec.classList.remove('is-page-entering');
-    if (veil) veil.classList.remove('is-morphing-fwd', 'is-morphing-back');
     pageTransitionTimer = null;
   }, dur);
 }
@@ -342,13 +307,12 @@ function enterDashboard(targetCode = null, filterMode = null, _scrollToDesk = fa
       if (state.covChart && state.activeTab === 'backtest') state.covChart.redraw();
     }
     if (targetPage === 'compare' && state.cmpChart) {
-      state.cmpChart.redraw();
+      refreshComparison();
     }
   };
 
   const finishEnter = () => {
     state.coverOpen = false;
-    if (coverVideoCtrl) coverVideoCtrl.pauseAll();
     document.body.classList.remove('is-cover-open');
     applyPage();
     if (cov) {
@@ -382,7 +346,6 @@ function enterDashboard(targetCode = null, filterMode = null, _scrollToDesk = fa
   requestAnimationFrame(redrawVisiblePage);
 
   setTimeout(() => {
-    if (coverVideoCtrl) coverVideoCtrl.pauseAll();
     cov.classList.remove('is-leaving');
     cov.classList.add('is-hidden');
   }, 430);
@@ -398,7 +361,6 @@ function openCover() {
 
   document.documentElement.classList.remove('entry-pending', 'entry-playing');
   const cov = el('observatory-cover');
-  if (coverVideoCtrl) coverVideoCtrl.resumeActive();
 
   if (prefersReducedMotion() || !cov) {
     state.coverOpen = true;
@@ -608,7 +570,8 @@ async function selectCurrency(code, openExplorer = false, pauseSpin = false, zoo
 }
 
 async function refreshComparison() {
-  if (!state.enriched.length || !state.cmpChart) return;
+  // four currency files: fetched when Compare is opened, not on first load
+  if (state.activePage !== 'compare' || !state.enriched.length || !state.cmpChart) return;
   const validCodes = state.compareCodes.filter((cd) => state.enriched.some((c) => c.code === cd));
   if (!validCodes.length) return;
   try {
@@ -1182,7 +1145,6 @@ async function loadAll() {
 function boot() {
   hydrateIcons();
   initCoverEntrance();
-  coverVideoCtrl = initCoverVideo();
   state.fcChart = createForecastChart('chart-forecast');
   state.spcChart = createControlChart('chart-spc');
   state.cmpChart = createComparisonChart('chart-compare');

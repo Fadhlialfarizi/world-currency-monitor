@@ -1,0 +1,102 @@
+// Runs the chart and globe modules of the main page and of docs/classic/ in a stand-in browser
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mount, fire, runFrames, drawn } from './dom.mjs';
+
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const land = { objects: { countries: {} } };
+globalThis.topojson = { feature: () => ({ features: [{ id: '360', geometry: { type: 'Polygon', coordinates: [[[100, 0], [120, 0], [110, 8], [100, 0]]] } }] }) };
+let online = true, requests = 0;
+globalThis.fetch = async () => { requests++; if (!online) throw new TypeError('offline'); return { ok: true, json: async () => land }; };
+
+for (const dir of ['js', 'classic/js']) {
+  const { createControlChart, createForecastChart } = await import(`../../docs/${dir}/charts.js`);
+  const { createEditorialGlobe, loadWorldFeatures } = await import(`../../docs/${dir}/globe.js`);
+
+  const dates = Array.from({ length: 10 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')}`);
+  const flat = (v) => dates.map(() => v);
+  const detail = (z) => ({
+    code: 'IDR', name: 'Rupiah', digits: 2, spc: { fattail_warn: 2.6, fattail_crit: 4.2, latest_z: z },
+    series: { dates, actual: flat(100), fitted: flat(100), residuals: flat(0), z_scores: flat(z), ewma: flat(0), ewma_ucl: flat(1), aewma: flat(0), aewma_ucl: flat(1), aewma_weight: flat(0.1), cusum_pos: flat(0), cusum_neg: flat(0), sigma_pct: flat(0.3) }
+  });
+
+  test(`docs/${dir}: the control chart tooltip uses the limits that are drawn`, () => {
+    const host = mount('spc'), chart = createControlChart('spc');
+    const status = (z) => {
+      chart.render(detail(z), { spcUnit: 'z', histWindow: 'all', show3s: true });
+      fire(host.find((e) => e.tag === 'canvas'), 'pointermove', { clientX: 400, clientY: 200 });
+      return host.find((e) => e.className?.includes('chart-tooltip')).innerHTML;
+    };
+    assert.match(status(2.3), /Safe Zone/);
+    assert.match(status(3.5), /Warning \(±2\.6σ\)/);
+    assert.match(status(4.5), /Critical \(±4\.2σ\)/);
+  });
+
+  test(`docs/${dir}: a wide calibrated band stays inside the forecast chart`, () => {
+    mount('fc');
+    const next = ['2026-02-01', '2026-02-02'], two = (v) => [v, v];
+    const forecast = { dates: next, point: two(100), lo80: two(99.5), hi80: two(100.5), lo95: two(99), hi95: two(101), rw_drift: two(100), conformal: { point: two(100), lo80: two(80), hi80: two(120), lo95: two(60), hi95: two(140) } };
+    drawn.length = 0;
+    createForecastChart('fc').render({ ...detail(0), forecast }, { histWindow: 'all', showCI: true, intervalMode: 'conformal' });
+    const y = drawn.filter(Array.isArray).map((p) => p[1]);
+    assert.ok(y.length > 20);
+    assert.ok(Math.min(...y) >= 0 && Math.max(...y) <= 400, `drawn from ${Math.min(...y)} to ${Math.max(...y)}`);
+  });
+
+  test(`docs/${dir}: a failed map download is tried again and never remembered`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    online = false; requests = 0;
+    const first = loadWorldFeatures();
+    await settle(); t.mock.timers.tick(1500);
+    await settle(); t.mock.timers.tick(6000);
+    assert.deepEqual(await first, []);
+    assert.equal(requests, 3);
+    const second = loadWorldFeatures();
+    await settle(); online = true; t.mock.timers.tick(1500);
+    assert.equal((await second).length, 1);
+    requests = 0; await loadWorldFeatures();
+    assert.equal(requests, 0);
+  });
+
+  test(`docs/${dir}: the globe stops drawing when nothing moves`, async () => {
+    const host = mount('globe'), globe = createEditorialGlobe('globe');
+    await loadWorldFeatures(); await settle();
+    globe.setAutoSpin(false);
+    runFrames(400);
+    assert.equal(runFrames(50), 0);
+    // a slow release must come to rest too
+    const canvas = host.find((e) => e.tag === 'canvas' && e.attrs['aria-hidden'] !== 'true');
+    fire(canvas, 'pointerdown', { clientX: 100 });
+    fire(canvas, 'pointermove', { clientX: 100.09 });
+    fire(globalThis, 'pointerup', { clientX: 100.09 });
+    assert.ok(runFrames(1) > 0);
+    runFrames(400);
+    assert.equal(runFrames(50), 0);
+    globe.setAutoSpin(true);
+    assert.ok(runFrames(50) > 40);
+    globe.destroy();
+  });
+
+  const { renderKpisAndBriefing, renderExplorerList } = await import(`../../docs/${dir}/ui.js`);
+
+  test(`docs/${dir}: the alert subtitle needs both ends of the usual range`, () => {
+    const sub = mount('kpi-today-sub');
+    const text = (typical) => {
+      renderKpisAndBriefing({ meta: { total_currencies: 2, expected_2s_alerts: 6.2, typical_2s_alerts: typical }, currencies: [] }, []);
+      return sub.textContent;
+    };
+    assert.match(text({ low: 1, high: 23 }), /1 to 23 on most days/);
+    for (const bad of [{ low: 1, high: null }, { low: null, high: 23 }, {}, null, undefined]) {
+      assert.match(text(bad), /6\.2 if currencies moved independently/);
+    }
+  });
+
+  test(`docs/${dir}: the search does not find the word undefined`, () => {
+    for (const id of ['watchlist-count', 'watchlist-body', 'load-more-slot']) mount(id);
+    const row = { code: 'XOF', name: 'CFA Franc', country: 'West Africa', region8: 'Africa', spc_status: 'In-Control', regime: 'active', spot: 560, digits: 2, chg_1d_pct: 0.1, latest_z: 0.2 };
+    const hits = (query) => { const state = { query, enriched: [row], filter: 'all', region: 'all', sort: 'code' }; renderExplorerList(state); return state.filtered.length; };
+    assert.equal(hits('undefined'), 0);
+    assert.equal(hits('null'), 0);
+    assert.equal(hits('west'), 1);
+  });
+}

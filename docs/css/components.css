@@ -98,32 +98,6 @@ body.is-entering-dashboard .dash-main {
     #05070b;
 }
 
-.v-stage__img,
-.v-stage__vid {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  background: url(https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/f1631235-0a76-464d-8f1d-2c4b48a997d5.jpg) center / 100% 100% no-repeat;
-}
-
-@media (min-aspect-ratio: 203/100) {
-  .v-stage__img,
-  .v-stage__vid {
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
-    mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
-  }
-}
-
-.v-stage__vid {
-  object-fit: fill;
-  background: none;
-  opacity: 0;
-  transition: opacity 0.8s ease;
-}
-
-.v-stage__vid.is-on { opacity: 1; }
-
 .v-veil {
   position: absolute;
   inset: 0;
@@ -453,10 +427,6 @@ body.is-entering-dashboard .dash-main {
   .v-hero > * { --W: 100cqi; --sh: calc(var(--sw) * 0.562799); }
   .v-nav { position: relative; inset: auto; }
   .v-stage { top: auto; bottom: 0; height: auto; aspect-ratio: 1672 / 941; transform: translate(-50%, 0.438%); }
-  .v-stage__img, .v-stage__vid {
-    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 18%);
-    mask-image: linear-gradient(180deg, transparent 0, #000 18%);
-  }
   .v-copy {
     --u: 1px;
     --axis: 50%;
@@ -648,38 +618,6 @@ body.is-entering-dashboard .dash-main {
   .dash-actions { flex-wrap: wrap; margin-top: 8px; padding: 10px 4px 2px; border-top: 1px solid rgba(255, 255, 255, 0.08); justify-content: space-between; }
 }
 
-/* Global Morph Veil (Subtle 3D Orb Sheen for Overview <-> Explorer Morph) */
-.page-morph-veil {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 3;
-  opacity: 0;
-  background: radial-gradient(circle at 66% 48%, rgba(214, 170, 224, 0.28) 0%, rgba(138, 129, 202, 0.14) 28%, rgba(5, 7, 11, 0) 62%);
-  transform: scale(0.72);
-  will-change: transform, opacity;
-}
-
-.page-morph-veil.is-morphing-fwd {
-  animation: morphVeilFwd 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.page-morph-veil.is-morphing-back {
-  animation: morphVeilBack 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes morphVeilFwd {
-  0%   { opacity: 0; transform: translate3d(12%, 0, 0) scale(0.68); }
-  40%  { opacity: 0.72; transform: translate3d(-4%, 0, 0) scale(1.06); }
-  100% { opacity: 0; transform: translate3d(-24%, 0, 0) scale(1.22); }
-}
-
-@keyframes morphVeilBack {
-  0%   { opacity: 0; transform: translate3d(-24%, 0, 0) scale(1.16); }
-  42%  { opacity: 0.70; transform: translate3d(4%, 0, 0) scale(0.98); }
-  100% { opacity: 0; transform: translate3d(14%, 0, 0) scale(0.72); }
-}
-
 /* ---- Desktop 100vh Zero-Outer-Scroll Stage + 3D Morph Transitions ---- */
 @media (min-width: 1080px) and (min-height: 660px) {
   body:not(.is-cover-open) {
@@ -783,7 +721,6 @@ body.is-entering-dashboard .dash-main {
 @media (max-width: 1079.98px), (max-height: 659.98px) {
   .dash-page { display: none; }
   .dash-page.is-active-page { display: block; animation: pCalmIn 0.28s var(--ease-calm); }
-  .page-morph-veil { display: none; }
 }
 
 /* Shared Cards, Pills & Buttons */
@@ -971,10 +908,8 @@ body.is-entering-dashboard .dash-main {
   overflow: hidden;
 }
 
-.ticker-shell { width: 100%; overflow: hidden; padding: 0.36rem 0; }
-.ticker-track { display: flex; align-items: center; gap: 0.5rem; width: max-content; animation: tickerScroll 48s linear infinite; will-change: transform; }
-.ticker-shell:hover .ticker-track { animation-play-state: paused; }
-@keyframes tickerScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ticker-shell { width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0.36rem 0; }
+.ticker-track { display: flex; align-items: center; gap: 0.5rem; width: max-content; }
 
 .ticker-item {
   display: inline-flex;
@@ -1140,15 +1075,6 @@ body.is-entering-dashboard .dash-main {
   width: 100%;
   height: 100%;
   overflow: hidden;
-}
-
-.globe-aura-canvas-local {
-  position: absolute;
-  inset: -48px;
-  width: calc(100% + 96px);
-  height: calc(100% + 96px);
-  pointer-events: none;
-  z-index: 1;
 }
 
 .globe-pin-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
