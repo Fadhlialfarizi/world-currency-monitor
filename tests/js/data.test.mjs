@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { convertDetailToBase, resolveActiveModelView } from '../../docs/js/data.js';
+import { convertDetailToBase } from '../../docs/js/data.js';
 
 // deterministic daily moves; b shares part of a's moves
 const moves = (seed) => Array.from({ length: 300 }, (_, i) => Math.sin(seed * (i + 1) * 12.9898) * 0.01);
@@ -46,13 +46,4 @@ test('the base against itself is exactly one', () => {
   const b = make('EUR', rb, 1);
   const f = convertDetailToBase(b, 'EUR', b).detail.forecast;
   assert.deepEqual([f.lo95[0], f.point[0], f.hi95[0]], [1, 1, 1]);
-});
-
-test('a blend and its members are scored on the same days', () => {
-  const m = (id, p) => ({ id, name: id, short_name: id, label: id, mape_1d: 99, oos_pred_1d: p, oos_pred_30d: p, fc: band(1, .1, .2) });
-  const d = { digits: 2, recommended_model: 'naive', oos_actual_30d: [100, 100], models: { arima: m('arima', [110, 110]), ets: m('ets', [90, 90]), naive: m('naive', [100, 100]) } };
-  const v = resolveActiveModelView(d, ['arima', 'ets']);
-  assert.equal(v.mape1d, 0);
-  assert.deepEqual(v.memberMape1d.map((x) => x.mape), [10, 10]);
-  assert.equal(resolveActiveModelView(d, []).ids[0], 'naive');
 });

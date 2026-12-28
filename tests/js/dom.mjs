@@ -19,9 +19,12 @@ export class El extends EventTarget {
   constructor(tag = 'div') {
     super();
     const on = new Set();
-    Object.assign(this, { tag, style: { setProperty() {} }, dataset: {}, children: [], attrs: {}, innerHTML: '', textContent: '', clientWidth: 800, clientHeight: 400, offsetWidth: 100, offsetHeight: 50 });
+    Object.assign(this, { tag, style: { setProperty() {} }, dataset: {}, children: [], attrs: {}, textContent: '', clientWidth: 800, clientHeight: 400, offsetWidth: 100, offsetHeight: 50 });
     this.classList = { add: (...c) => c.forEach((x) => on.add(x)), remove: (...c) => c.forEach((x) => on.delete(x)), toggle: (c, f) => (f ?? !on.has(c) ? on.add(c) : on.delete(c)), contains: (c) => on.has(c) };
   }
+  // markup is kept as text; only its buttons become elements
+  get innerHTML() { return this.html ?? ''; }
+  set innerHTML(v) { this.html = v; this.children = []; for (const _ of String(v).matchAll(/<button/g)) this.append(new El('button')); }
   getContext(kind) { return kind === '2d' ? ctx : null; }
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 400, right: 800, bottom: 400 }; }
   append(...n) { this.children.push(...n); for (const c of n) c.parent = this; }

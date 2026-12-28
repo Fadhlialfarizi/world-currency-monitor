@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveActiveModelView } from '../../docs/js/data.js';
-import { backtestRows } from '../../docs/js/ui.js';
+import { resolveActiveModelView } from '../../docs/classic/js/data.js';
+import { backtestRows } from '../../docs/classic/js/ui.js';
 
 const fc = { point: [1], lo80: [1], hi80: [1], lo95: [1], hi95: [1] };
 const model = (id, extra) => ({ id, name: id, short_name: id, label: id, fc, ...extra });
