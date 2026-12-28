@@ -87,7 +87,7 @@ function renderChrome() {
   document.querySelector('meta[name=theme-color]').content = dark ? '#07070d' : '#f5f2f8';
   $('pages').setAttribute('aria-label', L('Sections', 'Bagian halaman'));
   $('map-filter').innerHTML = seg('map', [['all', L('All', 'Semua')], ['safe', L('Within limits', 'Dalam batas')], ['orange', L('Outside', 'Di luar')], ['red', L('Far outside', 'Jauh di luar')], ['pegged', L('Fixed', 'Kurs tetap')]], S.map, L('Show on the map', 'Tampilkan di peta'));
-  $('foot').innerHTML = `<a href="classic/">${L('Classic view', 'Tampilan klasik')}</a><a href="https://github.com/Muhamad-Fadhli-Alfarizi/world-currency-monitor">${L('Code and data', 'Kode dan data')}</a><a href="https://muhamad-fadhli-alfarizi.github.io">Muhamad Fadhli Alfarizi</a><span style="align-self:center">${L('A statistical tool, not investment advice.', 'Alat statistik, bukan saran investasi.')}</span>`;
+  $('foot').innerHTML = `<a href="classic/">${L('Classic view', 'Tampilan klasik')}</a><a href="https://github.com/Fadhlialfarizi/world-currency-monitor">${L('Code and data', 'Kode dan data')}</a><a href="https://fadhlialfarizi.github.io">Muhamad Fadhli Alfarizi</a><span style="align-self:center">${L('A statistical tool, not investment advice.', 'Alat statistik, bukan saran investasi.')}</span>`;
 }
 
 function renderDay() {
