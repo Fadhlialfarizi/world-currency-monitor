@@ -216,3 +216,19 @@ validate_and_clean_fx <- function(hist_df, min_days = 120L, max_na_frac = 0.10) 
     )
   )
 }
+
+# Columns of a percent-return matrix that behave like real floats: used wherever one
+# model learns across currencies. Leaves out near-duplicates (euro and rand pegs),
+# quotes that bounce back daily, frozen quotes, and series ruled by a single jump.
+clean_float_panel <- function(ret_pct) {
+  s <- apply(ret_pct, 2, sd)
+  ac <- apply(ret_pct, 2, function(r) suppressWarnings(cor(r[-1L], r[-length(r)])))
+  ok <- s > 0.02 & is.finite(ac) & ac > -0.2 & apply(abs(ret_pct), 2, max) / s < 12 & colMeans(abs(ret_pct) < 1e-4) < 0.05
+  keep <- character(0)
+  # majors first, so that EUR stands for its pegs and not the other way round
+  major <- c("EUR", "GBP", "ZAR", "INR", "SGD")
+  for (cd in union(intersect(major, colnames(ret_pct)), colnames(ret_pct))) {
+    if (ok[[cd]] && !any(abs(cor(ret_pct[, cd], ret_pct[, keep, drop = FALSE])) > 0.99)) keep <- c(keep, cd)
+  }
+  keep
+}

@@ -80,6 +80,12 @@
       "Version": "3.3.2",
       "Source": "Repository",
       "Repository": "CRAN"
+    },
+    "xgboost": {
+      "Package": "xgboost",
+      "Version": "3.2.1.1",
+      "Source": "Repository",
+      "Repository": "CRAN"
     }
   }
 }

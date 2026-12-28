@@ -11,6 +11,13 @@
 
 SCHEMA_VERSION <- "3.0"
 
+# Every file the page reads goes through here, so a missing value is always JSON null.
+# Plain write_json() turns a NULL list element into {}, which JavaScript reads as "present".
+# Numbers keep 8 significant digits, so a rate of 0.0000012 stays as exact as one of 18000.
+write_page_json <- function(x, path) {
+  jsonlite::write_json(x, path, auto_unbox = TRUE, na = "null", null = "null", digits = I(8))
+}
+
 has_nonfinite_numeric <- function(x) {
   if (is.numeric(x)) {
     return(any(is.nan(x) | is.infinite(x)))
