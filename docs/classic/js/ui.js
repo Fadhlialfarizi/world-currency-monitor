@@ -102,7 +102,7 @@ export function renderKpisAndBriefing(summary, enriched) {
   if (el('kpi-today-sub')) {
     const fdr = m.fdr_q10_alerts ?? 0;
     const typ = m.typical_2s_alerts;
-    const usual = typ?.high !== undefined ? `${typ.low} to ${typ.high} on most days` : `${m.expected_2s_alerts ?? '—'} if currencies moved independently`;
+    const usual = Number.isFinite(typ?.low) && Number.isFinite(typ?.high) ? `${typ.low} to ${typ.high} on most days` : `${m.expected_2s_alerts ?? '—'} if currencies moved independently`;
     el('kpi-today-sub').textContent = `${fdr} confirmed · ${usual}`;
   }
 
@@ -297,7 +297,7 @@ export function renderExplorerList(state) {
     if (state.filter === 'pegged' && c.regime !== 'pegged') return false;
     if (state.region !== 'all' && c.region8 !== state.region) return false;
     if (q) {
-      const hay = `${c.code} ${c.name} ${c.country} ${c.city} ${c.region8} ${c.spc_status} ${c.shock_source || ''} ${c.cluster_label || ''}`.toLowerCase();
+      const hay = [c.code, c.name, c.country, c.city, c.region8, c.spc_status, c.shock_source, c.cluster_label].filter(Boolean).join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
