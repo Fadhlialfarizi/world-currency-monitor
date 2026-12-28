@@ -49,3 +49,15 @@ test_that("a missing value reaches the page as null, never as an empty object", 
   expect_gte(length(staged), 5L)
   expect_true(all(startsWith(staged, "write_page_json(")), info = paste(staged, collapse = "\n"))
 })
+
+test_that("very small rates keep their precision on the page", {
+  f <- tempfile(fileext = ".json")
+  rates <- c(0.0000012345678, 0.31187654, 17832.125, 1.5e-9)
+  write_page_json(list(point = rates), f)
+  expect_equal(fromJSON(f)$point, rates, tolerance = 1e-7)
+  # one rule for all files: no call sets its own number of decimals
+  code <- paste(readLines("../../R/02_global_fx_pipeline.R"), collapse = "\n")
+  calls <- regmatches(code, gregexpr("write_page_json\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\)", code, perl = TRUE))[[1L]]
+  expect_length(calls, 5L)
+  expect_false(any(grepl("digits", calls)))
+})
