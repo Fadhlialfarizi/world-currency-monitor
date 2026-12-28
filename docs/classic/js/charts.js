@@ -137,7 +137,9 @@ export function createForecastChart(containerId) {
     const totalN = allDates.length;
 
     const allNums = [...hVals, ...d.forecast.point];
-    if (opts.showCI) allNums.push(...d.forecast.lo95, ...d.forecast.hi95);
+    // The axis must hold the band that is drawn, model or calibrated
+    const bandSrc = opts.intervalMode === 'conformal' && d.forecast.conformal?.lo95 ? d.forecast.conformal : d.forecast;
+    if (opts.showCI) allNums.push(...bandSrc.lo95, ...bandSrc.hi95);
     if (opts.showRW) allNums.push(...d.forecast.rw_drift);
     if (opts.showFitted) allNums.push(...hFit);
 
@@ -194,9 +196,6 @@ export function createForecastChart(containerId) {
 
     // 95% and 80% Confidence Bands (Parametric OR Conformal calibrated polygons)
     if (opts.showCI && fDates.length) {
-      const bandSrc = (opts.intervalMode === 'conformal' && d.forecast.conformal)
-        ? d.forecast.conformal
-        : d.forecast;
       const drawBand = (loArr, hiArr, fillCol) => {
         ctx.beginPath();
         ctx.moveTo(splitX, yAt(lastActual));
@@ -781,7 +780,7 @@ export function createControlChart(containerId) {
       ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke(); ctx.restore();
       const az = Math.abs(zArr[hoverIdx]);
       ctx.beginPath(); ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = az > 3 ? t.crit : az > 2 ? t.warn : t.spcLine;
+      ctx.fillStyle = az > u3 ? t.crit : az > u2 ? t.warn : t.spcLine;
       ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = t.surface; ctx.stroke();
     }
   }
@@ -835,7 +834,8 @@ export function createControlChart(containerId) {
       rowsHtml += `<div class="chart-tooltip__row"><span class="chart-tooltip__k">Limit (±UCL)</span><span>±${ucl.toFixed(3)}</span></div>`;
       rowsHtml += `<div class="chart-tooltip__row"><span class="chart-tooltip__k">Status</span><span>${ewSev}</span></div>`;
     } else {
-      const sev = Math.abs(z) > 3 ? '▲ Critical (±3σ)' : Math.abs(z) > 2 ? '◆ Warning (±2σ)' : '● Safe Zone';
+      const { u2, u3 } = layout; // the limits drawn for this currency
+      const sev = Math.abs(z) > u3 ? `▲ Critical (±${u3.toFixed(1)}σ)` : Math.abs(z) > u2 ? `◆ Warning (±${u2.toFixed(1)}σ)` : '● Safe Zone';
       rowsHtml += `<div class="chart-tooltip__row"><span class="chart-tooltip__k">Shock (zt)</span><span class="chart-tooltip__v">${z >= 0 ? '+' : ''}${z.toFixed(2)}σ</span></div>`;
       rowsHtml += `<div class="chart-tooltip__row"><span class="chart-tooltip__k">Status</span><span>${sev}</span></div>`;
       rowsHtml += `<div class="chart-tooltip__row"><span class="chart-tooltip__k">Daily σ̂t</span><span>${vol.toFixed(3)}%</span></div>`;

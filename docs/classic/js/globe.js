@@ -268,19 +268,21 @@ function loadScriptOnce(src) {
     s.async = true;
     s.dataset.globeSrc = src;
     s.addEventListener('load', () => { s.dataset.loaded = '1'; resolve(); }, { once: true });
-    s.addEventListener('error', reject, { once: true });
+    s.addEventListener('error', () => { s.remove(); reject(new Error(`Could not load ${src}`)); }, { once: true });
     document.head.appendChild(s);
   });
 }
 
-function loadWorldFeatures() {
+/** Only a loaded map is remembered: a failed try is repeated twice and never blocks a later one. */
+const RETRY_MS = [1500, 6000];
+export function loadWorldFeatures(tries = 0) {
   if (sharedAtlasPromise) return sharedAtlasPromise;
   sharedAtlasPromise = Promise.all([
     window.topojson ? Promise.resolve() : loadScriptOnce(TOPO_URL),
-    fetch(ATLAS_URL).then((r) => (r.ok ? r.json() : null))
+    fetch(ATLAS_URL).then((r) => { if (!r.ok) throw new Error(`Map ${r.status}`); return r.json(); })
   ])
     .then(([, topo]) => {
-      if (!topo || !window.topojson || !topo.objects || !topo.objects.countries) return [];
+      if (!window.topojson || !topo?.objects?.countries) throw new Error('Map file is not readable');
       const feats = window.topojson.feature(topo, topo.objects.countries).features;
       const encoded = [];
       for (let i = 0; i < feats.length; i++) {
@@ -300,7 +302,11 @@ function loadWorldFeatures() {
       }
       return encoded;
     })
-    .catch(() => []);
+    .catch(() => {
+      sharedAtlasPromise = null;
+      if (tries >= RETRY_MS.length) return [];
+      return new Promise((done) => { setTimeout(done, RETRY_MS[tries]); }).then(() => loadWorldFeatures(tries + 1));
+    });
   return sharedAtlasPromise;
 }
 
@@ -1016,8 +1022,10 @@ export function createEditorialGlobe(containerId, options = {}) {
         state.camLat = Math.max(-72, Math.min(72, state.camLat + state.velLat));
         state.velLon *= 0.9;
         state.velLat *= 0.9;
-      } else if (state.autoSpin && state.idleTimer <= 0) {
-        state.camLon = normalizeLon(state.camLon + dt * 3.4);
+      } else {
+        state.velLon = 0; // too slow to see: at rest, so the loop can stop
+        state.velLat = 0;
+        if (state.autoSpin && state.idleTimer <= 0) state.camLon = normalizeLon(state.camLon + dt * 3.4);
       }
     }
 
@@ -1033,7 +1041,7 @@ export function createEditorialGlobe(containerId, options = {}) {
       Math.abs(state.targetZoom - state.zoom) > 0.004 ||
       Math.hypot(state.velLon, state.velLat) > 0.01;
 
-    if (moving || !IS_EMBEDDED) {
+    if (moving) {
       state.rafId = requestAnimationFrame(loop);
     } else {
       state.rafId = null;

@@ -11,6 +11,13 @@
 
 SCHEMA_VERSION <- "3.0"
 
+# Every file the page reads goes through here, so a missing value is always JSON null.
+# Plain write_json() turns a NULL list element into {}, which JavaScript reads as "present".
+# Numbers keep 8 significant digits, so a rate of 0.0000012 stays as exact as one of 18000.
+write_page_json <- function(x, path) {
+  jsonlite::write_json(x, path, auto_unbox = TRUE, na = "null", null = "null", digits = I(8))
+}
+
 has_nonfinite_numeric <- function(x) {
   if (is.numeric(x)) {
     return(any(is.nan(x) | is.infinite(x)))
@@ -105,7 +112,15 @@ validate_staged_bundle <- function(staging_dir, min_currencies = 50L) {
   list(ok = length(errs) == 0L, errors = errs, n_currencies = n_cur)
 }
 
-atomic_commit_staged_data <- function(staging_dir, target_dir = "docs/data") {
+# Files that carry state to the next run (Phase I models, audit log, anomaly log) are first
+# written next to their target and only replace it once the page data are committed.
+stage_state <- function(x, path, digits = I(8), ...) {
+  jsonlite::write_json(x, paste0(path, ".tmp"), auto_unbox = TRUE, na = "null", digits = digits, ...)
+  path
+}
+
+atomic_commit_staged_data <- function(staging_dir, target_dir = "docs/data", state_files = character()) {
+  on.exit(if (length(state_files)) unlink(paste0(state_files, ".tmp"))) # after a failed run nothing is left behind
   chk <- validate_staged_bundle(staging_dir)
   if (!chk$ok) {
     stop(paste("Fail-safe aborted live overwrite! Staging validation failed:\n -",
@@ -134,6 +149,10 @@ atomic_commit_staged_data <- function(staging_dir, target_dir = "docs/data") {
   existing_curr <- list.files(target_curr_dir, pattern = "\\.json$", full.names = TRUE)
   stale <- existing_curr[!(basename(existing_curr) %in% expected_names)]
   if (length(stale) > 0L) unlink(stale)
+
+  for (f in state_files) {
+    if (!file.rename(paste0(f, ".tmp"), f)) stop(sprintf("Failed to commit state file %s", f))
+  }
 
   # Clean staging dir
   unlink(staging_dir, recursive = TRUE, force = TRUE)

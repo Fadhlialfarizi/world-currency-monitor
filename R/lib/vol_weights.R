@@ -126,7 +126,15 @@ weight_gradient <- function(margin, L) {
   list(grad = p * (L - rowSums(p * L)), hess = pmax(p * (1 - p), 1e-3))
 }
 
-past_loss_weights <- function(mean_loss) softmax_rows(t(-5 * (mean_loss - min(mean_loss))))[1L, ]
+# A model without any score gets no weight. Without a single score all models count equally.
+past_loss_weights <- function(mean_loss) {
+  ok <- is.finite(mean_loss)
+  w <- mean_loss
+  if (!any(ok)) { w[] <- 1 / length(w); return(w) }
+  w[!ok] <- 0
+  w[ok] <- softmax_rows(t(-5 * (mean_loss[ok] - min(mean_loss[ok]))))[1L, ]
+  w
+}
 
 train_weight_model <- function(X, L, rounds = 60L) {
   K <- ncol(L)
@@ -144,6 +152,47 @@ predict_weights <- function(model, X) {
   w <- softmax_rows(matrix(m, nrow = nrow(X)))
   colnames(w) <- VOL_MODELS
   w
+}
+
+# On a day when only some models could be fitted, the others score like the worst one that
+# was. A day without any score, or a model that never scored, stays NA.
+fill_losses <- function(L) {
+  L[!is.finite(L)] <- NA
+  never <- colSums(!is.na(L)) == 0L
+  worst <- apply(L, 1L, function(r) if (all(is.na(r))) NA_real_ else max(r, na.rm = TRUE))
+  bad <- is.na(L) & !never[col(L)]
+  L[bad] <- worst[row(L)[bad]]
+  L
+}
+
+# Train both weighting schemes on the days before the test, score them on the test days and
+# return the better one. What is returned is exactly what was scored: the test days never
+# reach the stored weights, so the reported QLIKE describes them.
+#   H       : per currency V (variances), L (losses), X (features), r2, v0; one row per day
+#   teaches : currencies used for training and scoring
+choose_weights <- function(H, teaches, test_days) {
+  days <- nrow(H[[1L]]$V); test <- seq_len(days) > days - test_days; train <- !test
+  part <- function(f) do.call(rbind, lapply(H[teaches], f))
+  X <- part(function(h) h$X[train, , drop = FALSE])
+  L <- part(function(h) fill_losses(h$L)[train, , drop = FALSE])
+  avg <- function(M) past_loss_weights(colMeans(M, na.rm = TRUE))
+  # a model that never scored for a currency must not look good to the weight model
+  L_xgb <- t(apply(L, 1L, function(r) { r[is.na(r)] <- if (all(is.na(r))) 0 else max(r, na.rm = TRUE); r }))
+  model <- train_weight_model(X, L_xgb)
+  past <- lapply(H, function(h) avg(fill_losses(h$L)[train, , drop = FALSE]))
+  score <- function(weight_of) mean(vapply(teaches, function(cd) {
+    h <- H[[cd]]
+    mean(qlike(mix_variance(h$V[test, , drop = FALSE], weight_of(cd)), h$r2[test], h$v0[test]), na.rm = TRUE)
+  }, numeric(1)))
+  result <- list(
+    xgboost   = score(function(cd) predict_weights(model, H[[cd]]$X[test, , drop = FALSE])),
+    past_loss = score(function(cd) past[[cd]]),
+    equal     = score(function(cd) rep(1 / 6, 6)),
+    garch     = score(function(cd) as.numeric(VOL_MODELS == "garch"))
+  )
+  past$default <- avg(L)
+  list(method = if (isTRUE(result$xgboost < result$past_loss)) "xgboost" else "past_loss",
+       qlike = result, past_loss = past, model = model)
 }
 
 # Models that could not be fitted lose their weight to the others
