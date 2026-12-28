@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>World Currency Monitor — 30-Day Forecast &amp; Stability Observatory</title>
+  <meta name="description" content="Daily 30-day currency forecasts and early shock alerts across 150 world currencies, powered by an interactive 3D stability globe." />
+  <meta name="author" content="Muhamad Fadhli Alfarizi" />
+  <meta name="robots" content="noindex" />
+  <link rel="canonical" href="https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/" />
+  <meta name="theme-color" content="#05070b" />
+  <script>
+    try { if (window.self !== window.top) document.documentElement.classList.add('is-embedded'); } catch (_) { document.documentElement.classList.add('is-embedded'); }
+    if (!window.matchMedia || !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('entry-pending');
+      window.vaultraEntryFallback = setTimeout(function () {
+        document.documentElement.classList.remove('entry-pending', 'entry-playing');
+      }, 3200);
+    }
+  </script>
+
+  <!-- Open Graph & Social Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="World Currency Monitor — 30-Day Forecast &amp; Stability Observatory" />
+  <meta property="og:description" content="Daily 30-day forecasts and early stability alerts across 150 world currencies." />
+  <meta property="og:url" content="https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/" />
+  <meta property="og:image" content="https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/og-image.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="World Currency Monitor" />
+  <meta name="twitter:description" content="Track 150 world currencies with daily 30-day forecasts and stability alerts." />
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
+
+  <!-- Vaultra Typography: Inter (300/400/500/600) + Poppins (300/400/500/600) + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@300;400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@300;400;500;600&display=swap" /></noscript>
+
+  <!-- Modular Design System CSS -->
+  <link rel="stylesheet" href="css/tokens.css?v=29" />
+  <link rel="stylesheet" href="css/base.css?v=29" />
+  <link rel="stylesheet" href="css/components.css?v=31" />
+</head>
+<body class="is-cover-open">
+  <a href="#main-content" class="skip-link">Skip to dashboard</a>
+  <div id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- ==================== 0. ULTRA-CLEAN VAULTRA COVER ==================== -->
+  <section id="observatory-cover" class="v-hero" aria-label="World Currency Monitor Cover">
+    <!-- Atmospheric Rose-Mauve-Lavender Sphere + Rays Plate + Looping Video -->
+    <div class="v-stage" aria-hidden="true">
+      <div class="v-stage__img"></div>
+      <video id="vaultraCoverVid" class="v-stage__vid" src="https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/e71aea27-a808-4ae3-8231-a469d49285d4.mp4" muted loop playsinline autoplay preload="auto"></video>
+    </div>
+    <div class="v-veil" aria-hidden="true"></div>
+
+    <!-- Single-Row Cover Navigation -->
+    <header class="v-nav" id="cover-nav" data-open="false">
+      <a class="v-brand" href="#cover" id="cover-logo-btn" aria-label="World Currency Monitor home">
+        <svg viewBox="0 0 25 28" overflow="visible" aria-hidden="true">
+          <g fill="#fff">
+            <path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/>
+            <path d="M17 11.4h6.1L5.9 26.6H-.2Z"/>
+          </g>
+        </svg>
+        <span>Currency Monitor</span>
+      </a>
+
+      <button class="v-burger" id="cover-burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="cover-menu">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path class="b1" d="M3 6h12"/>
+          <path class="b2" d="M3 12h12"/>
+        </svg>
+      </button>
+
+      <nav class="v-menu" id="cover-menu" aria-label="Cover navigation">
+        <ul class="v-links">
+          <li>
+            <a class="is-active" href="#cover" aria-current="page" data-cover-page="cover">
+              <span class="v-home-ic" aria-hidden="true">
+                <svg viewBox="0 0 14 14" fill="none" stroke="var(--v-home-ic)" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round">
+                  <path d="M2 6.3c0-.5.2-.9.6-1.2l3.6-2.9c.5-.4 1.1-.4 1.6 0l3.6 2.9c.4.3.6.7.6 1.2v4.6c0 .9-.7 1.5-1.5 1.5H3.5c-.8 0-1.5-.6-1.5-1.5V6.3Z"/>
+                  <path d="M5.6 12.3V9.6c0-.4.3-.7.7-.7h1.4c.4 0 .7.3.7.7v2.7" stroke-width="1.05"/>
+                </svg>
+              </span>
+              <span>Home</span>
+            </a>
+          </li>
+          <li><a href="#overview" data-cover-page="overview">Overview</a></li>
+          <li><a href="#explorer" data-cover-page="explorer">Explorer</a></li>
+          <li><a href="#compare" data-cover-page="compare">Compare</a></li>
+          <li><a href="#methodology" data-cover-page="guide">Methodology</a></li>
+          <li><a href="../">New view</a></li>
+          <li><a href="https://muhamad-fadhli-alfarizi.github.io" target="_blank" rel="noopener noreferrer">Portfolio</a></li>
+        </ul>
+
+        <div class="v-actions">
+          <button type="button" id="cover-status-btn" class="v-status" aria-label="Dataset update status">
+            <svg class="v-status__globe" viewBox="0 0 16 16" fill="none" stroke="#f2f2f3" stroke-width="1.2" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5"/>
+              <ellipse cx="8" cy="8" rx="2.9" ry="6.5"/>
+              <path d="M2.2 5.6h11.6M2.2 10.4h11.6"/>
+            </svg>
+            <span id="cover-date-tag">Live</span>
+          </button>
+          <button type="button" id="cover-nav-enter-btn" class="v-btn v-btn--light">Dashboard</button>
+          <button type="button" id="cover-top-alert-btn" class="v-btn v-btn--glass">Alerts</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Centered Monumental Vaultra Copy -->
+    <div class="v-copy">
+      <span class="v-pill">
+        <svg viewBox="0 0 25 28" aria-hidden="true">
+          <g fill="#efe4f2">
+            <path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/>
+            <path d="M17 11.4h6.1L5.9 26.6H-.2Z"/>
+          </g>
+        </svg>
+        Daily World Currency Intelligence · 150 Currencies
+      </span>
+
+      <h1 class="v-h1">
+        <span class="l">Track Every World Currency</span>
+        <span class="l">Spot Market Shocks Early</span>
+      </h1>
+
+      <p class="v-sub">
+        <span class="l">Daily 30-day forecasts and statistical stability monitors across 150 world currencies,</span>
+        <span class="l">helping you identify unusual exchange rate shocks before they spread.</span>
+      </p>
+
+      <button type="button" id="enter-dashboard-btn" class="v-cta">
+        <span>Open Dashboard</span>
+        <svg viewBox="0 0 13 13" fill="none" stroke="#141416" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M1.5 6.5h10M7.3 2.3l4.2 4.2-4.2 4.2"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Clean Single-Line Live Telemetry Pill -->
+    <div class="v-telemetry mono" aria-label="Live global snapshot">
+      <span><strong id="cover-stat-total">150</strong> Currencies</span>
+      <span class="v-tel-sep" aria-hidden="true">·</span>
+      <span><strong id="cover-stat-alerts">—</strong> <span id="cover-stat-alerts-lbl">Alerts Today</span></span>
+      <span class="v-tel-sep" aria-hidden="true">·</span>
+      <span>Mood: <strong id="cover-stat-mood">—</strong></span>
+      <span class="v-tel-sep v-tel-hide-sm" aria-hidden="true">·</span>
+      <button type="button" id="cover-sharpest-btn" class="v-tel-btn mono v-tel-hide-sm" data-cover-code="">
+        <span>Sharpest: <strong id="cover-stat-sharpest">—</strong></span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== 1. SLIM UNIFIED DASHBOARD TOPBAR ==================== -->
+  <header id="dash-topbar" class="dash-nav" data-open="false">
+    <div class="dash-nav__inner">
+      <div class="dash-nav__left">
+        <button type="button" id="open-cover-btn" class="dash-brand" title="Return to full-screen Cover">
+          <svg class="dash-brand__mark" viewBox="0 0 25 28" overflow="visible" aria-hidden="true">
+            <g fill="#fff">
+              <path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/>
+              <path d="M17 11.4h6.1L5.9 26.6H-.2Z"/>
+            </g>
+          </svg>
+          <span class="dash-brand__text">
+            <span class="dash-brand__name">Currency Monitor</span>
+            <span id="nav-meta" class="dash-brand__meta mono">150 Currencies · Daily</span>
+          </span>
+        </button>
+      </div>
+
+      <button class="dash-burger" id="dash-burger" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="dash-menu">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path class="b1" d="M3 6h12"/>
+          <path class="b2" d="M3 12h12"/>
+        </svg>
+      </button>
+
+      <nav class="dash-menu" id="dash-menu" aria-label="Dashboard pages">
+        <ul class="dash-links" role="list">
+          <li>
+            <button type="button" class="dash-link" data-nav-page="cover">
+              <span class="v-active-ic" aria-hidden="true" data-icon="orbit" data-icon-size="13"></span>
+              <span>Cover</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="dash-link is-active" data-nav-page="overview" aria-current="page">
+              <span class="v-active-ic" aria-hidden="true" data-icon="globe" data-icon-size="13"></span>
+              <span>Overview</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="dash-link" data-nav-page="explorer">
+              <span class="v-active-ic" aria-hidden="true" data-icon="search" data-icon-size="13"></span>
+              <span>Explorer</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="dash-link" data-nav-page="compare">
+              <span class="v-active-ic" aria-hidden="true" data-icon="trendingUp" data-icon-size="13"></span>
+              <span>Compare</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="dash-link" data-nav-page="guide">
+              <span class="v-active-ic" aria-hidden="true" data-icon="radar" data-icon-size="13"></span>
+              <span>Methodology</span>
+            </button>
+          </li>
+        </ul>
+
+        <div class="dash-actions">
+          <button id="guide-toggle" type="button" role="switch" aria-checked="false" title="Show or hide chart reading tips" class="switch-btn">
+            <span>Tips</span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+
+          <a href="https://github.com/Muhamad-Fadhli-Alfarizi/world-currency-monitor" target="_blank" rel="noopener noreferrer" class="btn btn--ghost btn--sm">
+            <span data-icon="github" data-icon-size="13"></span>
+            <span>Code</span>
+          </a>
+
+          <a href="https://muhamad-fadhli-alfarizi.github.io" target="_blank" rel="noopener noreferrer" class="btn btn--light btn--sm">
+            <span>Portfolio</span>
+            <span data-icon="arrowUpRight" data-icon-size="12"></span>
+          </a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Optional Stale Data Notice -->
+  <div id="stale-data-banner" class="stale-banner is-hidden" role="status">
+    <div class="container container--hero stale-banner__inner">
+      <span id="stale-data-text"></span>
+    </div>
+  </div>
+
+  <!-- ==================== 2. FULL-VIEWPORT 3D MORPH WORKSPACE ==================== -->
+  <main id="main-content" class="dash-main" data-transition="calm">
+    <div id="top"></div>
+    <div id="page-morph-veil" class="page-morph-veil" aria-hidden="true"></div>
+
+    <!-- Global Error Fallback Banner -->
+    <div id="global-error-banner" class="global-error-wrap is-hidden">
+      <div class="error-banner" role="alert">
+        <span>Unable to fetch the daily currency dataset. Check your connection and try again.</span>
+        <button id="retry-global-btn" type="button" class="btn btn--ghost btn--sm">
+          <span data-icon="refresh" data-icon-size="14"></span>
+          <span>Retry</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== PAGE 1: OVERVIEW (100VH EXECUTIVE COCKPIT) ==================== -->
+    <section id="page-overview" class="dash-page is-active-page" data-page="overview" aria-label="Global overview">
+      <div class="overview-shell">
+        <!-- Slim Live Currency Ticker -->
+        <div class="ticker-section" aria-label="Selected world exchange rates">
+          <div class="ticker-shell">
+            <div id="currency-ticker" class="ticker-track"></div>
+          </div>
+        </div>
+
+        <!-- Full-Height Asymmetric Cockpit -->
+        <div class="container container--hero overview-body">
+          <div id="globe-observatory" class="overview-cockpit">
+            <!-- Left Executive Column -->
+            <div class="overview-lead">
+              <div class="overview-hero-block">
+                <div class="eyebrow-pill">
+                  <span class="live-pill__dot" aria-hidden="true"></span>
+                  <span>Global Observatory</span>
+                  <span aria-hidden="true" style="opacity:0.45;">·</span>
+                  <span id="hero-date-tag" class="mono">Updated daily</span>
+                </div>
+
+                <h1 class="overview-title grad-title">Global Currency Pulse</h1>
+
+                <p class="overview-subtitle">
+                  Explore stability across <strong>150 currencies</strong> on the interactive globe, or open any country's 30-day forecast studio.
+                </p>
+
+                <div class="hero-cta-row">
+                  <button type="button" class="btn btn--primary btn--sm" data-goto-page="explorer">
+                    <span>Open Explorer</span>
+                    <span data-icon="arrowUpRight" data-icon-size="14"></span>
+                  </button>
+                  <button type="button" id="btn-jump-top-alert" class="btn btn--ghost btn--sm">
+                    <span data-icon="zap" data-icon-size="14"></span>
+                    <span>Inspect Biggest Alert</span>
+                  </button>
+                </div>
+              </div>
+
+              <aside class="card briefing-card" aria-label="Today's Summary">
+                <div class="briefing-card__head">
+                  <span class="briefing-card__kicker">Today's Summary</span>
+                  <span id="pulse-date" class="briefing-card__date mono">—</span>
+                </div>
+                <p id="dash-briefing-text" class="briefing-card__body">Loading today's currency summary...</p>
+              </aside>
+
+              <section class="card movers-card" aria-label="Top movers today">
+                <div class="movers-card__head">
+                  <div>
+                    <h2 class="movers-card__title">Top Movers Today</h2>
+                    <p class="movers-card__sub">Click row to zoom · Inspect for forecast</p>
+                  </div>
+                  <button type="button" class="text-link mono" data-goto-page="explorer">All 150 →</button>
+                </div>
+                <div id="overview-movers-list" class="movers-list thin-scroll">
+                  <div class="movers-skeleton">
+                    <div class="skeleton skeleton-line" style="height:30px;"></div>
+                    <div class="skeleton skeleton-line" style="height:30px;"></div>
+                    <div class="skeleton skeleton-line" style="height:30px;"></div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Right Focal Centerpiece: Vaultra Harmonized 3D Globe -->
+            <div class="globe-stage">
+              <div class="globe-toolbar">
+                <div class="globe-hud">
+                  <span id="globe-hud-status-pill" class="status-badge status-badge--safe">
+                    <span class="status-badge__glyph" aria-hidden="true">●</span>Safe
+                  </span>
+                  <div class="globe-hud__meta">
+                    <div class="globe-hud__title">
+                      <span id="globe-hud-pair" class="mono">IDR</span>
+                      <span style="opacity:0.35;" aria-hidden="true">·</span>
+                      <span id="globe-hud-loc">Indonesia (Jakarta)</span>
+                    </div>
+                    <span id="globe-hud-coords" class="globe-hud__sub mono">Drag to spin · Click country</span>
+                  </div>
+                </div>
+
+                <div class="globe-controls">
+                  <div role="group" aria-label="Globe color layer" class="segmented">
+                    <button type="button" data-globe-layer="spc" aria-pressed="true" class="globe-layer-btn segmented__btn">Stability</button>
+                    <button type="button" data-globe-layer="forecast" aria-pressed="false" class="globe-layer-btn segmented__btn">30d Outlook</button>
+                  </div>
+                  <button type="button" id="globe-refocus-btn" class="btn btn--subtle btn--sm" title="Reset globe view">
+                    <span data-icon="crosshair" data-icon-size="13"></span>
+                    <span>Center</span>
+                  </button>
+                  <button type="button" class="globe-spin-btn chip" aria-pressed="true" title="Toggle auto-rotation">
+                    <span data-icon="orbit" data-icon-size="13"></span>
+                    <span>Spin</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="globe-canvas-wrap">
+                <div id="dashboard-globe-mount" class="globe-mount-slot">
+                  <div id="currency-globe-canvas" aria-label="Interactive 3D world currency stability globe. Drag to rotate, click a country to focus and zoom."></div>
+                </div>
+              </div>
+
+              <div class="globe-footer">
+                <div class="globe-chip-group" role="group" aria-label="Filter globe by stability">
+                  <button type="button" data-globe-spc="all" aria-pressed="true" class="globe-spc-btn chip">All</button>
+                  <button type="button" data-globe-spc="safe" aria-pressed="false" class="globe-spc-btn chip">
+                    <span class="chip__dot chip__dot--safe" aria-hidden="true"></span>Safe
+                  </button>
+                  <button type="button" data-globe-spc="orange" aria-pressed="false" class="globe-spc-btn chip">
+                    <span class="chip__dot chip__dot--warn" aria-hidden="true"></span>Warning
+                  </button>
+                  <button type="button" data-globe-spc="red" aria-pressed="false" class="globe-spc-btn chip">
+                    <span class="chip__dot chip__dot--crit" aria-hidden="true"></span>Critical
+                  </button>
+                  <button type="button" data-globe-spc="pegged" aria-pressed="false" class="globe-spc-btn chip">
+                    <span class="chip__dot chip__dot--fixed" aria-hidden="true"></span>Fixed
+                  </button>
+                </div>
+
+                <div class="globe-footer__right">
+                  <div class="globe-chip-group" role="group" aria-label="Quick jump to major currencies">
+                    <button type="button" data-quick-code="IDR" aria-pressed="true" class="hero-coin chip mono">IDR</button>
+                    <button type="button" data-quick-code="EUR" aria-pressed="false" class="hero-coin chip mono">EUR</button>
+                    <button type="button" data-quick-code="JPY" aria-pressed="false" class="hero-coin chip mono">JPY</button>
+                    <button type="button" data-quick-code="GBP" aria-pressed="false" class="hero-coin chip mono">GBP</button>
+                    <button type="button" data-quick-code="BRL" aria-pressed="false" class="hero-coin chip mono">BRL</button>
+                  </div>
+                  <button type="button" id="globe-inspect-selected-btn" class="btn btn--mauve btn--sm">
+                    <span>Inspect</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slim 4-Card KPI Strip -->
+          <div id="overview-kpis" class="kpi-strip" aria-label="Global summary metrics">
+            <div class="card kpi-card">
+              <div class="kpi-card__top">
+                <span class="kpi-card__label">Currencies Tracked</span>
+                <span class="kpi-card__icon" data-icon="globe" data-icon-size="14"></span>
+              </div>
+              <div class="kpi-card__mid">
+                <div id="kpi-total" class="kpi-card__val">—</div>
+                <div id="spark-total"></div>
+              </div>
+              <div id="kpi-total-sub" class="kpi-card__sub">—</div>
+            </div>
+
+            <button type="button" id="kpi-btn-ooc" class="card kpi-card kpi-card--interactive">
+              <div class="kpi-card__top">
+                <span class="kpi-card__label">Alerts Today</span>
+                <span class="kpi-card__icon" data-icon="alert" data-icon-size="14"></span>
+              </div>
+              <div class="kpi-card__mid">
+                <div id="kpi-today-ooc" class="kpi-card__val kpi-card__val--warn">—</div>
+                <div id="spark-ooc"></div>
+              </div>
+              <div id="kpi-today-sub" class="kpi-card__sub">—</div>
+            </button>
+
+            <button type="button" id="kpi-btn-mood" class="card kpi-card kpi-card--interactive">
+              <div class="kpi-card__top">
+                <span class="kpi-card__label">Global Market Mood</span>
+                <span class="kpi-card__icon" data-icon="radar" data-icon-size="14"></span>
+              </div>
+              <div class="kpi-card__mid">
+                <div id="kpi-mood-val" class="kpi-card__val kpi-card__val--safe">—</div>
+                <div id="spark-watch"></div>
+              </div>
+              <div id="kpi-mood-sub" class="kpi-card__sub">—</div>
+            </button>
+
+            <div class="card kpi-card">
+              <div class="kpi-card__top">
+                <span class="kpi-card__label">Forecast Accuracy</span>
+                <span class="kpi-card__icon" data-icon="trendingUp" data-icon-size="14"></span>
+              </div>
+              <div class="kpi-card__mid">
+                <div id="kpi-rw-beat" class="kpi-card__val">—</div>
+                <div id="spark-rw"></div>
+              </div>
+              <div id="kpi-rw-sub" class="kpi-card__sub">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: EXPLORER (100VH MASTER-DETAIL WORKSPACE) ==================== -->
+    <section id="page-explorer" class="dash-page" data-page="explorer" aria-label="Currency explorer">
+      <div id="currency-desk" class="container container--hero explorer-shell">
+        <div class="page-head-bar">
+          <div class="page-head-bar__title">
+            <h2 class="section-title grad-title">Currency Explorer</h2>
+            <p class="section-sub">30-day outlook, adaptive stability charts, and model studio across 150 currencies.</p>
+          </div>
+          <div class="base-switcher-wrap">
+            <span class="base-switcher-label mono">BASE:</span>
+            <div role="group" aria-label="Switch base currency" class="segmented">
+              <button type="button" data-base-code="USD" aria-pressed="true" class="base-btn segmented__btn mono">USD</button>
+              <button type="button" data-base-code="EUR" aria-pressed="false" class="base-btn segmented__btn mono">EUR</button>
+              <button type="button" data-base-code="IDR" aria-pressed="false" class="base-btn segmented__btn mono">IDR</button>
+              <button type="button" data-base-code="JPY" aria-pressed="false" class="base-btn segmented__btn mono">JPY</button>
+              <button type="button" data-base-code="GBP" aria-pressed="false" class="base-btn segmented__btn mono">GBP</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="desk-grid">
+          <!-- Left Internally Scrollable Country Directory -->
+          <aside class="card explorer-rail" aria-label="World currency directory">
+            <div class="explorer-head">
+              <div class="explorer-head__row">
+                <h3 class="explorer-head__title">Countries</h3>
+                <span id="watchlist-count" class="count-pill mono">—</span>
+              </div>
+
+              <div class="cmd-search">
+                <span class="cmd-search__icon" data-icon="search" data-icon-size="14"></span>
+                <input id="search-input" type="text" inputmode="search" autocomplete="off"
+                       placeholder="Search country, city, or code..."
+                       aria-label="Search country, city, currency name, or code"
+                       class="cmd-search__input" />
+                <button id="clear-search-btn" type="button" aria-label="Clear search" class="cmd-search__clear">&times;</button>
+                <kbd id="search-kbd" class="cmd-search__kbd" aria-hidden="true">/</kbd>
+              </div>
+
+              <div class="explorer-selects">
+                <select id="region-select" class="select-control" aria-label="Filter by region">
+                  <option value="all">All Regions</option>
+                  <option value="Southeast Asia">Southeast Asia</option>
+                  <option value="East & South Asia">East &amp; South Asia</option>
+                  <option value="Europe">Europe</option>
+                  <option value="North & Central America">North &amp; Central America</option>
+                  <option value="South America">South America</option>
+                  <option value="Middle East">Middle East</option>
+                  <option value="Africa">Africa</option>
+                  <option value="Oceania">Oceania</option>
+                </select>
+                <select id="sort-select" class="select-control" aria-label="Sort currencies">
+                  <option value="severity">Biggest Alert</option>
+                  <option value="fc_weak">30d Rise ↓</option>
+                  <option value="fc_strong">30d Drop ↓</option>
+                  <option value="chg_1d">1d Move ↓</option>
+                  <option value="country">Country A–Z</option>
+                  <option value="code">Code A–Z</option>
+                  <option value="accuracy">Most Accurate</option>
+                </select>
+              </div>
+
+              <div class="explorer-filters" role="group" aria-label="Filter currencies">
+                <button type="button" data-filter="all" aria-pressed="true" class="chip">All</button>
+                <button type="button" data-filter="watchlist" aria-pressed="false" class="chip">★ Saved</button>
+                <button type="button" data-filter="ooc" aria-pressed="false" class="chip">Alerts</button>
+                <button type="button" data-filter="fdr" aria-pressed="false" class="chip">Confirmed</button>
+                <button type="button" data-filter="break" aria-pressed="false" class="chip">Shift</button>
+                <button type="button" data-filter="pegged" aria-pressed="false" class="chip">Fixed</button>
+              </div>
+            </div>
+
+            <div id="watchlist-body" role="listbox" aria-label="World currencies" class="watchlist-scroll thin-scroll">
+              <div role="option" aria-selected="false" style="padding:0.85rem;display:flex;flex-direction:column;gap:0.6rem;" aria-busy="true">
+                <div class="skeleton skeleton-line" style="height:40px;"></div>
+                <div class="skeleton skeleton-line" style="height:40px;"></div>
+                <div class="skeleton skeleton-line" style="height:40px;"></div>
+                <div class="skeleton skeleton-line" style="height:40px;"></div>
+              </div>
+            </div>
+            <div id="watchlist-more-wrap" class="is-hidden" style="padding:0.5rem;text-align:center;border-top:1px solid var(--border-subtle);"></div>
+          </aside>
+
+          <!-- Right Single-Screen Workspace -->
+          <div class="detail-workspace">
+            <div id="detail-error-banner" class="error-banner is-hidden" role="alert">
+              <span id="detail-error-msg">Failed to load currency details.</span>
+              <button id="retry-detail-btn" type="button" class="btn btn--ghost btn--sm">Retry</button>
+            </div>
+
+            <!-- Compact Country Spotlight + Inline Summary & Converter -->
+            <article class="card spotlight-compact">
+              <div class="spotlight__head">
+                <div class="spotlight__identity">
+                  <div class="spotlight__title-row">
+                    <button type="button" id="sel-star-btn" class="star-btn" aria-pressed="false" title="Save to Watchlist">☆</button>
+                    <h2 id="sel-country" class="spotlight__country">Indonesia</h2>
+                    <span id="sel-code" class="code-tag">IDR</span>
+                    <span id="sel-spc-badge" class="status-badge status-badge--safe">● Safe</span>
+                    <button type="button" id="sel-view-globe-btn" class="chip mono" style="min-height:24px;font-size:0.68rem;" title="Locate and zoom on 3D globe">
+                      <span data-icon="globe" data-icon-size="11"></span>
+                      <span>Locate on Globe</span>
+                    </button>
+                  </div>
+                  <div class="spotlight__subtitle">
+                    <span id="sel-name">Indonesian Rupiah</span>
+                    <span aria-hidden="true">·</span>
+                    <span id="sel-region" class="mono">Southeast Asia</span>
+                    <span aria-hidden="true">·</span>
+                    <span id="sel-base-quote" class="mono" style="color:var(--text-muted);">Per 1 US Dollar (USD)</span>
+                    <button type="button" id="quote-invert-btn" aria-pressed="false" class="chip mono" style="min-height:22px;padding:0.06rem 0.45rem;font-size:0.66rem;" title="Flip quote direction">⇄ Flip</button>
+                    <span id="sel-intel-badges" class="intel-badge-row"></span>
+                  </div>
+                </div>
+
+                <div class="spotlight__figures">
+                  <div class="figure-block">
+                    <span class="figure-block__label">Current Rate</span>
+                    <span id="sel-spot" class="figure-block__val mono">—</span>
+                    <span id="sel-chg" class="figure-block__sub mono">—</span>
+                  </div>
+                  <div class="figure-block figure-block--bordered">
+                    <span class="figure-block__label" style="color:var(--v-rose);">30-Day Outlook</span>
+                    <span id="sel-fc-30d" class="figure-block__val figure-block__val--accent mono">—</span>
+                    <span id="sel-fc-delta" class="figure-block__sub mono">—</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="spotlight-compact__foot">
+                <p id="sel-executive-story" class="spotlight-story">Loading summary...</p>
+                <div class="calculator-inline">
+                  <div class="usd-input-wrap">
+                    <span id="sim-base-symbol" class="mono" style="color:var(--v-home-ic);font-weight:600;">$</span>
+                    <input id="sim-usd-input" type="number" min="1" step="100" value="1000" class="usd-input" aria-label="Convert amount" />
+                    <span id="sim-base-code" class="mono" style="font-size:0.68rem;color:var(--text-muted);">USD</span>
+                  </div>
+                  <div class="preset-group" role="group" aria-label="Preset USD amounts">
+                    <button type="button" data-sim-amt="100" class="sim-preset chip mono">$100</button>
+                    <button type="button" data-sim-amt="1000" class="sim-preset chip mono">$1K</button>
+                    <button type="button" data-sim-amt="10000" class="sim-preset chip mono">$10K</button>
+                  </div>
+                  <div id="sim-output" class="calculator-bar__out mono">—</div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Unified Analytical Workspace (3 Instant Mode Tabs — Zero Outer Scroll!) -->
+            <article class="card workspace-stage">
+              <div class="workspace-tabs" role="tablist" aria-label="Explorer workspace view">
+                <button type="button" role="tab" data-explorer-view="forecast" aria-selected="true" class="ws-tab is-active-ws">
+                  <span data-icon="trendingUp" data-icon-size="13"></span>
+                  <span>30-Day Forecast</span>
+                </button>
+                <button type="button" role="tab" data-explorer-view="stability" aria-selected="false" class="ws-tab">
+                  <span data-icon="radar" data-icon-size="13"></span>
+                  <span>Stability Monitor</span>
+                </button>
+                <button type="button" role="tab" data-explorer-view="reports" aria-selected="false" class="ws-tab">
+                  <span data-icon="alert" data-icon-size="13"></span>
+                  <span>Reports &amp; Tables</span>
+                  <span id="tab-ooc-badge" class="tab-badge">0</span>
+                </button>
+              </div>
+
+              <!-- VIEW 1: 30-Day Forecast + 5-Model Studio -->
+              <div id="exp-view-forecast" class="exp-view is-active-view" role="tabpanel">
+                <div class="ws-toolbar">
+                  <div class="model-studio-compact" aria-label="Forecast model selector">
+                    <div id="model-studio-chips" class="model-studio__chips"></div>
+                    <div role="group" aria-label="Model mode" class="segmented">
+                      <button type="button" data-model-mode="single" aria-pressed="true" class="model-mode-btn segmented__btn">Single</button>
+                      <button type="button" data-model-mode="combine" aria-pressed="false" class="model-mode-btn segmented__btn">Combine</button>
+                    </div>
+                  </div>
+
+                  <div class="chart-controls">
+                    <div role="group" aria-label="Range band type" class="segmented">
+                      <button type="button" data-ci-mode="parametric" aria-pressed="true" class="ci-mode-btn segmented__btn">Standard</button>
+                      <button type="button" data-ci-mode="conformal" aria-pressed="false" class="ci-mode-btn segmented__btn">Calibrated</button>
+                    </div>
+                    <button type="button" id="toggle-ci" aria-pressed="true" class="chip">Bands</button>
+                    <button type="button" id="toggle-rw" aria-pressed="true" class="chip">Baseline</button>
+                    <button type="button" id="toggle-fitted" aria-pressed="false" class="chip">Fit</button>
+                    <div role="group" aria-label="History window" class="segmented">
+                      <button type="button" data-window="60" aria-pressed="false" class="win-btn segmented__btn mono">60D</button>
+                      <button type="button" data-window="180" aria-pressed="true" class="win-btn segmented__btn mono">180D</button>
+                      <button type="button" data-window="260" aria-pressed="false" class="win-btn segmented__btn mono">1Y</button>
+                      <button type="button" data-window="all" aria-pressed="false" class="win-btn segmented__btn mono">2Y</button>
+                    </div>
+                    <button type="button" id="download-fc-png" class="btn btn--ghost btn--sm mono" title="Download chart as PNG">PNG</button>
+                  </div>
+                </div>
+
+                <div class="ws-meta-row">
+                  <div id="model-studio-summary" class="model-studio__summary"></div>
+                  <div class="chart-legend" aria-hidden="true">
+                    <span class="legend-item"><span class="legend-swatch" style="background:var(--chart-actual);"></span>Actual</span>
+                    <span class="legend-item"><span class="legend-swatch legend-swatch--dashed"></span>Forecast</span>
+                    <span class="legend-item"><span class="legend-swatch legend-swatch--band"></span>80% / 95%</span>
+                    <span class="legend-item"><span class="legend-swatch" style="background:var(--chart-baseline);opacity:0.75;"></span>Baseline</span>
+                  </div>
+                </div>
+
+                <div id="chart-forecast" class="chart-stage"></div>
+
+                <div class="guided-box editorial-callout editorial-callout--calm is-hidden">
+                  <p class="editorial-callout__text"><span id="explain-forecast">—</span></p>
+                </div>
+              </div>
+
+              <!-- VIEW 2: Daily Stability Monitor -->
+              <div id="exp-view-stability" class="exp-view" role="tabpanel">
+                <div class="ws-toolbar">
+                  <div>
+                    <span class="ws-kicker">Spots sudden single-day shocks and gradual multi-day shifts</span>
+                  </div>
+                  <div class="chart-controls">
+                    <div role="group" aria-label="Stability monitor mode" class="segmented">
+                      <button type="button" data-spc-unit="z" aria-pressed="true" class="spc-unit-btn segmented__btn">Daily Shock</button>
+                      <button type="button" data-spc-unit="cusum" aria-pressed="false" class="spc-unit-btn segmented__btn">Shift (CUSUM)</button>
+                      <button type="button" data-spc-unit="ewma" aria-pressed="false" class="spc-unit-btn segmented__btn">Trend (EWMA)</button>
+                      <button type="button" data-spc-unit="aewma" aria-pressed="false" class="spc-unit-btn segmented__btn">Adaptive (AEWMA)</button>
+                      <button type="button" data-spc-unit="vol" aria-pressed="false" class="spc-unit-btn segmented__btn">Volatility</button>
+                    </div>
+                    <button type="button" id="toggle-3s" aria-pressed="true" class="chip">Alert Line</button>
+                    <button type="button" id="download-spc-png" class="btn btn--ghost btn--sm mono" title="Download chart as PNG">PNG</button>
+                  </div>
+                </div>
+
+                <div id="spc-limits-readout" class="spc-readout-strip"></div>
+
+                <div id="chart-spc" class="chart-stage chart-stage--spc"></div>
+
+                <div class="guided-box editorial-callout is-hidden">
+                  <p class="editorial-callout__text"><span id="explain-spc">—</span></p>
+                </div>
+              </div>
+
+              <!-- VIEW 3: Streamlined 4-Tab Reports (Internal Scroll) -->
+              <div id="exp-view-reports" class="exp-view exp-view--reports" role="tabpanel">
+                <div class="underline-tabs" role="tablist" aria-label="Currency reports">
+                  <button type="button" role="tab" data-tab="ooc" aria-selected="true" class="tab-btn">Unusual Days</button>
+                  <button type="button" role="tab" data-tab="backtest" aria-selected="false" class="tab-btn">Model Accuracy</button>
+                  <button type="button" role="tab" data-tab="forecast-tbl" aria-selected="false" class="tab-btn">30-Day Table</button>
+                  <button type="button" role="tab" data-tab="diag" aria-selected="false" class="tab-btn">Technical Details</button>
+                </div>
+
+                <div class="tab-panel-body thin-scroll">
+                  <!-- TAB 1: UNUSUAL DAYS -->
+                  <div id="panel-ooc" role="tabpanel" class="tab-panel">
+                    <div class="panel-toolbar">
+                      <p class="panel-lead">Recent days with unusually sharp moves outside normal daily limits.</p>
+                      <span id="ooc-asymmetry-note" class="micro-tag"></span>
+                    </div>
+                    <div class="table-wrap thin-scroll">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th class="num">Rate</th>
+                            <th class="num">Daily Move</th>
+                            <th class="num">Size</th>
+                            <th>Level</th>
+                            <th>Note</th>
+                          </tr>
+                        </thead>
+                        <tbody id="ooc-table-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <!-- TAB 2: MODEL ACCURACY & COVERAGE -->
+                  <div id="panel-backtest" role="tabpanel" class="tab-panel is-hidden">
+                    <div class="editorial-callout editorial-callout--calm">
+                      <p id="explain-backtest" class="editorial-callout__text"></p>
+                    </div>
+                    <div id="backtest-cards" class="trio-grid"></div>
+
+                    <div>
+                      <div class="panel-toolbar" style="margin-bottom:0.35rem;">
+                        <h4 style="font-size:0.86rem;">Range Reliability (Target: 80% &amp; 95%)</h4>
+                        <span id="coverage-meta-tag" class="micro-tag">Standard vs Calibrated</span>
+                      </div>
+                      <div class="coverage-legend mono" aria-hidden="true">
+                        <span><span class="coverage-swatch" style="background:var(--chart-band-80);border:1px solid var(--chart-forecast);"></span>Standard 80%</span>
+                        <span><span class="coverage-swatch" style="background:var(--chart-forecast);"></span>Calibrated 80%</span>
+                        <span><span class="coverage-swatch" style="background:rgba(165,176,255,0.28);border:1px solid var(--status-safe);"></span>Standard 95%</span>
+                        <span><span class="coverage-swatch" style="background:var(--status-safe);"></span>Calibrated 95%</span>
+                      </div>
+                      <div id="chart-coverage" class="coverage-stage"></div>
+                    </div>
+
+                    <div class="table-wrap thin-scroll">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Model</th>
+                            <th class="num">Scale Score</th>
+                            <th class="num">1d Error</th>
+                            <th class="num">30d Error</th>
+                            <th class="num">Range Hit (80/95%)</th>
+                            <th class="num">vs Baseline</th>
+                          </tr>
+                        </thead>
+                        <tbody id="backtest-table-body"></tbody>
+                      </table>
+                    </div>
+
+                    <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                      <div class="panel-toolbar">
+                        <h4 style="font-size:0.86rem;">Live Forecast Tracker</h4>
+                        <span class="micro-tag">Saved daily · Checked as dates arrive</span>
+                      </div>
+                      <div class="table-wrap thin-scroll">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th>Saved On</th>
+                              <th>Code</th>
+                              <th>Model</th>
+                              <th class="num">5-Day Target</th>
+                              <th class="num">30-Day Target</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody id="audit-log-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- TAB 3: 30-DAY TABLE -->
+                  <div id="panel-forecast-tbl" role="tabpanel" class="tab-panel is-hidden">
+                    <div class="panel-toolbar">
+                      <p class="panel-lead">Projected daily rates <span id="schedule-base-note">(per 1 US Dollar)</span> with 80% and 95% ranges.</p>
+                      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                        <div role="group" aria-label="Schedule density" class="segmented">
+                          <button type="button" data-fc-mode="weekly" aria-pressed="true" class="fc-mode-btn segmented__btn">Key Dates</button>
+                          <button type="button" data-fc-mode="all" aria-pressed="false" class="fc-mode-btn segmented__btn">All 30 Days</button>
+                        </div>
+                        <button type="button" id="copy-fc-csv" class="btn btn--ghost btn--sm mono">
+                          <span data-icon="copy" data-icon-size="13"></span>
+                          <span class="copy-label">Copy CSV</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="table-wrap thin-scroll">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Step</th>
+                            <th>Date</th>
+                            <th class="num">Forecast</th>
+                            <th class="num">Change</th>
+                            <th class="num">80% Range</th>
+                            <th class="num">95% Range</th>
+                          </tr>
+                        </thead>
+                        <tbody id="fc-table-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <!-- TAB 4: TECHNICAL DETAILS -->
+                  <div id="panel-diag" role="tabpanel" class="tab-panel is-hidden">
+                    <div class="editorial-callout editorial-callout--calm">
+                      <p id="explain-diag" class="editorial-callout__text"></p>
+                    </div>
+                    <div id="diag-health-cards" class="trio-grid"></div>
+
+                    <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                      <div class="panel-toolbar">
+                        <h4 style="font-size:0.86rem;">Model Parameters</h4>
+                        <div id="fit-ic-strip" class="mono" style="font-size:0.72rem;color:var(--text-muted);"></div>
+                      </div>
+                      <div class="table-wrap thin-scroll">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th>Factor</th>
+                              <th class="num">Estimate</th>
+                              <th class="num">p-value</th>
+                              <th>Role</th>
+                              <th>Meaning</th>
+                            </tr>
+                          </thead>
+                          <tbody id="params-table-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                      <h4 style="font-size:0.86rem;">Diagnostic Tests</h4>
+                      <div class="table-wrap thin-scroll">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th>Test</th>
+                              <th class="num">p-value</th>
+                              <th>Result</th>
+                              <th>Meaning</th>
+                            </tr>
+                          </thead>
+                          <tbody id="diag-table-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 3: COMPARE (100VH 2-COLUMN SPLIT) ==================== -->
+    <section id="page-compare" class="dash-page" data-page="compare" aria-label="Compare currencies">
+      <div id="compare-desk" class="container container--hero compare-shell">
+        <div class="page-head-bar">
+          <div class="page-head-bar__title">
+            <h2 class="section-title grad-title">Compare Currencies</h2>
+            <p class="section-sub">Track 2 to 4 currencies side by side from a common starting point (Base = 100).</p>
+          </div>
+          <div class="globe-chip-group">
+            <button type="button" data-compare-preset="IDR,MYR,SGD,JPY" class="chip">ASEAN + JPY</button>
+            <button type="button" data-compare-preset="EUR,GBP,CHF,JPY" class="chip">G4 Majors</button>
+            <button type="button" data-compare-preset="IDR,BRL,MXN,ZAR" class="chip">Emerging 4</button>
+          </div>
+        </div>
+
+        <div class="compare-split">
+          <!-- Left: Chart + Table Stacked -->
+          <div class="compare-main-col">
+            <article class="card compare-chart-card">
+              <div class="compare-controls">
+                <div class="compare-pill-row">
+                  <div id="compare-active-tags" class="compare-pill-row"></div>
+                  <select id="compare-add-select" aria-label="Add currency to comparison" class="compare-add-select">
+                    <option value="">+ Add country...</option>
+                  </select>
+                </div>
+                <div class="chart-controls">
+                  <div role="group" aria-label="Comparison window" class="segmented">
+                    <button type="button" data-cmp-win="60" aria-pressed="false" class="cmp-win-btn segmented__btn mono">60D</button>
+                    <button type="button" data-cmp-win="180" aria-pressed="true" class="cmp-win-btn segmented__btn mono">180D</button>
+                    <button type="button" data-cmp-win="260" aria-pressed="false" class="cmp-win-btn segmented__btn mono">1Y</button>
+                    <button type="button" data-cmp-win="all" aria-pressed="false" class="cmp-win-btn segmented__btn mono">2Y</button>
+                  </div>
+                  <button type="button" id="download-cmp-png" class="btn btn--ghost btn--sm mono" title="Download comparison chart as PNG">PNG</button>
+                </div>
+              </div>
+
+              <div id="chart-compare" class="chart-stage"></div>
+            </article>
+
+            <article class="card compare-table-card">
+              <div class="table-wrap thin-scroll" style="border:none;border-radius:0;height:100%;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Country</th>
+                      <th class="num">Rate</th>
+                      <th class="num">1Y Move</th>
+                      <th class="num">30d Outlook</th>
+                      <th>Model</th>
+                      <th class="num">1d Error</th>
+                      <th class="num">30d Error</th>
+                      <th class="num">Daily Vol</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="compare-table-body"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <!-- Right: Internally Scrollable Co-Moving Currency Blocs -->
+          <aside class="card blocs-rail" aria-label="Co-moving currency blocs">
+            <div class="blocs-rail__head">
+              <h3 class="blocs-rail__title">Co-Moving Currency Blocs</h3>
+              <p class="blocs-rail__sub">Click any cluster to load its anchors on the chart.</p>
+            </div>
+            <div id="hca-cluster-grid" class="cluster-list thin-scroll"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: METHODOLOGY (100VH EDITORIAL) ==================== -->
+    <section id="page-guide" class="dash-page" data-page="guide" aria-label="Methodology and key limits">
+      <div id="how-it-works" class="container guide-wrap">
+        <div class="guide-head">
+          <span class="eyebrow-pill" style="margin-bottom:0.5rem;">Transparent Statistical Framework</span>
+          <h2 class="section-title grad-title">How It Works &amp; Key Limits</h2>
+          <p class="section-sub">A plain-English guide to reading these daily forecasts, risk intervals, and stability alerts.</p>
+        </div>
+
+        <div class="limitation-grid">
+          <article class="card limitation-card">
+            <span class="step-num mono">01</span>
+            <h3 class="limitation-card__title">Daily Data &amp; Cleanup</h3>
+            <p class="limitation-card__body">Updated every weekday across 150 currencies using 2 years of history. Feed glitches are logged and repaired automatically, while major devaluations are flagged as market shifts.</p>
+          </article>
+
+          <article class="card limitation-card">
+            <span class="step-num mono">02</span>
+            <h3 class="limitation-card__title">Honest Forecasting</h3>
+            <p class="limitation-card__body">Six models compete on rolling past data every week. Because exchange rates behave close to a random walk, most currencies naturally track a simple market baseline — the real edge is reliable 80% / 95% risk bands.</p>
+          </article>
+
+          <article class="card limitation-card">
+            <span class="step-num mono">03</span>
+            <h3 class="limitation-card__title">Reading Alerts</h3>
+            <p class="limitation-card__body">Monitoring 136 floating currencies yields some warnings on most days, and they cluster because currencies move together. Focus on <strong>Confirmed</strong> (FDR-adjusted) alerts, <strong>Country-Specific</strong> shocks, or repeated multi-day shifts.</p>
+          </article>
+
+          <article class="card limitation-card">
+            <span class="step-num mono">04</span>
+            <h3 class="limitation-card__title">Not Financial Advice</h3>
+            <p class="limitation-card__body">This observatory is an open statistical tool for research and risk awareness. Forecasts and alerts are <strong>not buy, sell, or trading recommendations</strong>.</p>
+          </article>
+        </div>
+
+        <aside class="card guide-note">
+          <div class="guide-note__inner">
+            <div>
+              <h3 style="font-size:0.98rem;font-weight:400;margin-bottom:0.25rem;">Statistical Architecture</h3>
+              <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.55;">
+                Automated daily R pipeline with rolling-origin cross-validation, Diebold-Mariano baseline tests, Student-t GARCH volatility modeling, conformal interval calibration, Benjamini-Hochberg false-discovery control, PCA global factor separation, and adaptive EWMA / CUSUM stability monitoring.
+              </p>
+            </div>
+            <div class="guide-note__actions">
+              <button type="button" class="btn btn--primary btn--sm" data-goto-page="explorer">Try Model Studio →</button>
+              <a href="https://github.com/Muhamad-Fadhli-Alfarizi/world-currency-monitor" target="_blank" rel="noopener noreferrer" class="btn btn--ghost btn--sm">View R Pipeline</a>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js?v=30"></script>
+</body>
+</html>

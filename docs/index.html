@@ -30,15 +30,12 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
 
   <!-- Vaultra Typography: Inter (300/400/500/600) + Poppins (300/400/500/600) + JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@300;400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@300;400;500;600&display=swap" /></noscript>
+  <link rel="stylesheet" href="css/fonts.css?v=1" />
 
   <!-- Modular Design System CSS -->
   <link rel="stylesheet" href="css/tokens.css?v=29" />
   <link rel="stylesheet" href="css/base.css?v=29" />
-  <link rel="stylesheet" href="css/components.css?v=31" />
+  <link rel="stylesheet" href="css/components.css?v=32" />
 </head>
 <body class="is-cover-open">
   <a href="#main-content" class="skip-link">Skip to dashboard</a>
@@ -47,10 +44,7 @@
   <!-- ==================== 0. ULTRA-CLEAN VAULTRA COVER ==================== -->
   <section id="observatory-cover" class="v-hero" aria-label="World Currency Monitor Cover">
     <!-- Atmospheric Rose-Mauve-Lavender Sphere + Rays Plate + Looping Video -->
-    <div class="v-stage" aria-hidden="true">
-      <div class="v-stage__img"></div>
-      <video id="vaultraCoverVid" class="v-stage__vid" src="https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/e71aea27-a808-4ae3-8231-a469d49285d4.mp4" muted loop playsinline autoplay preload="auto"></video>
-    </div>
+    <div class="v-stage" aria-hidden="true"></div>
     <div class="v-veil" aria-hidden="true"></div>
 
     <!-- Single-Row Cover Navigation -->
@@ -89,6 +83,7 @@
           <li><a href="#explorer" data-cover-page="explorer">Explorer</a></li>
           <li><a href="#compare" data-cover-page="compare">Compare</a></li>
           <li><a href="#methodology" data-cover-page="guide">Methodology</a></li>
+          <li><a href="classic/">Classic view</a></li>
           <li><a href="https://muhamad-fadhli-alfarizi.github.io" target="_blank" rel="noopener noreferrer">Portfolio</a></li>
         </ul>
 
@@ -241,7 +236,6 @@
   <!-- ==================== 2. FULL-VIEWPORT 3D MORPH WORKSPACE ==================== -->
   <main id="main-content" class="dash-main" data-transition="calm">
     <div id="top"></div>
-    <div id="page-morph-veil" class="page-morph-veil" aria-hidden="true"></div>
 
     <!-- Global Error Fallback Banner -->
     <div id="global-error-banner" class="global-error-wrap is-hidden">
@@ -347,7 +341,7 @@
                     <span data-icon="crosshair" data-icon-size="13"></span>
                     <span>Center</span>
                   </button>
-                  <button type="button" class="globe-spin-btn chip" aria-pressed="true" title="Toggle auto-rotation">
+                  <button type="button" class="globe-spin-btn chip" aria-pressed="false" title="Toggle auto-rotation">
                     <span data-icon="orbit" data-icon-size="13"></span>
                     <span>Spin</span>
                   </button>
@@ -403,7 +397,6 @@
               </div>
               <div class="kpi-card__mid">
                 <div id="kpi-total" class="kpi-card__val">—</div>
-                <div id="spark-total"></div>
               </div>
               <div id="kpi-total-sub" class="kpi-card__sub">—</div>
             </div>
@@ -415,7 +408,6 @@
               </div>
               <div class="kpi-card__mid">
                 <div id="kpi-today-ooc" class="kpi-card__val kpi-card__val--warn">—</div>
-                <div id="spark-ooc"></div>
               </div>
               <div id="kpi-today-sub" class="kpi-card__sub">—</div>
             </button>
@@ -427,7 +419,6 @@
               </div>
               <div class="kpi-card__mid">
                 <div id="kpi-mood-val" class="kpi-card__val kpi-card__val--safe">—</div>
-                <div id="spark-watch"></div>
               </div>
               <div id="kpi-mood-sub" class="kpi-card__sub">—</div>
             </button>
@@ -439,7 +430,6 @@
               </div>
               <div class="kpi-card__mid">
                 <div id="kpi-rw-beat" class="kpi-card__val">—</div>
-                <div id="spark-rw"></div>
               </div>
               <div id="kpi-rw-sub" class="kpi-card__sub">—</div>
             </div>
@@ -992,6 +982,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=30"></script>
+  <script type="module" src="js/app.js?v=31"></script>
 </body>
 </html>

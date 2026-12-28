@@ -16,7 +16,7 @@ import {
   describeDriver,
   resolveActiveModelView
 } from './data.js?v=11';
-import { renderSparklineSvg, COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=10';
+import { COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=19';
 
 export const el = (id) => document.getElementById(id);
 
@@ -123,25 +123,6 @@ export function renderKpisAndBriefing(summary, enriched) {
       : `Avg 1-day error · ${m.median_oos_mape_30d ?? '—'}% over 30d`;
   }
 
-  // Subtle summary sparklines
-  const sortedZ = enriched.filter((c) => c.regime === 'active').map((c) => Math.abs(c.latest_z || 0)).sort((a, b) => a - b);
-  const sample12 = (arr) => {
-    const out = [];
-    for (let i = 0; i < 12; i++) out.push(arr[Math.floor((i / 11) * (arr.length - 1))] || 0);
-    return out;
-  };
-  const sortedMape = enriched.filter((c) => c.regime === 'active').map((c) => c.oos_mape_pct || 0).sort((a, b) => a - b);
-  const sortedFc = enriched.filter((c) => c.regime === 'active').map((c) => c.fc_30d_delta_pct || 0).sort((a, b) => a - b);
-
-  const s1 = el('spark-total');
-  const s2 = el('spark-ooc');
-  const s3 = el('spark-watch');
-  const s5 = el('spark-rw');
-  if (s1) s1.innerHTML = renderSparklineSvg(sample12(sortedFc), 'var(--text-muted)');
-  if (s2) s2.innerHTML = renderSparklineSvg(sample12(sortedZ), 'var(--status-warn)');
-  if (s3) s3.innerHTML = renderSparklineSvg([12, 16, 14, 18, 15, 22, 19, 14, 16, Math.max(8, moodScore)], 'var(--status-safe)');
-  if (s5) s5.innerHTML = renderSparklineSvg(sample12(sortedMape).reverse(), 'var(--status-safe)');
-
   const ft = el('footer-runtime');
   if (ft) ft.textContent = `Updated ${m.history_end} · ${m.total_currencies} Currencies`;
 
@@ -186,7 +167,7 @@ export function renderOverviewMovers(enriched, selectedCode = 'IDR') {
   }).join('');
 }
 
-/* ---------- Calm Scrolling Currency Ticker ---------- */
+/* ---------- Currency Row ---------- */
 export function renderTicker(enriched) {
   const pins = ['IDR', 'EUR', 'JPY', 'GBP', 'SGD', 'CNY', 'MYR', 'AUD', 'CHF', 'KRW', 'INR', 'BRL'];
   const topAlerts = [...enriched]
@@ -211,7 +192,7 @@ export function renderTicker(enriched) {
       </button>`;
   };
   const html = items.map(mk).join('');
-  el('currency-ticker').innerHTML = html + html;
+  el('currency-ticker').innerHTML = html;
 }
 
 /* ---------- Explorer List Filtering & Progressive Rendering (151 items -> fast 30-item chunks) ---------- */

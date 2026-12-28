@@ -1106,26 +1106,3 @@ export function createCoverageChart(containerId) {
     destroy() { ro.disconnect(); }
   };
 }
-
-/* ==========================================================================
-   5. MINI INLINE SVG SPARKLINE FOR KPI CARDS
-   ========================================================================== */
-export function renderSparklineSvg(values, colorVar = 'var(--accent)') {
-  if (!values || values.length < 2) return '';
-  const w = 62;
-  const h = 24;
-  const pad = 2;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pts = values.map((v, i) => {
-    const x = pad + (i / (values.length - 1)) * (w - pad * 2);
-    const y = h - pad - ((v - min) / span) * (h - pad * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
-  return `
-    <svg class="kpi-spark" viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true">
-      <polyline points="${pts}" stroke="${colorVar}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-  `;
-}

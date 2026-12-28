@@ -1,14 +1,6 @@
 /**
- * World Currency Monitor — Zero-Lag Deep Oceanic Telemetry Particle & Aura Globe
- * Engineered with the exact zero-lag architecture of Rupiah Performance:
- * - Pure 2D Canvas Orthographic 3D projection (zero Three.js / zero WebGL GPU switching)
- * - world-atlas countries-110m.json (~3.5k vertices) with precomputed Float32Array 3D unit vectors
- * - Batched Canvas fills (~8 draw calls/frame total instead of ~440)
- * - Offscreen-cached 4-stop sunlit oceanic sphere (#27A3CC -> #136E97 -> #083A58 -> #031727) + Fresnel rim
- * - Pre-baked glowing orb sprites stamped via drawImage() — zero per-particle gradients
- * - Local radiating particle aura + corona sparkles strictly contained inside the Globe Box & Cover
- * - Adaptive LOW_TIER & smart frame pacing (60FPS active drag/fly-to, calm 24FPS idle auto-spin, 0% off-screen)
- * - Full API compatibility with app.js
+ * World Currency Monitor globe: 2D canvas, orthographic projection, world-atlas 110m.
+ * Draws on interaction and data changes only; an idle globe costs nothing.
  */
 
 import {
@@ -23,8 +15,8 @@ import {
   plainStatusSentence
 } from './data.js?v=11';
 
-const TOPO_URL = 'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js';
-const ATLAS_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json';
+const TOPO_URL = 'vendor/topojson-client.min.js';
+const ATLAS_URL = 'vendor/countries-110m.json';
 
 const DEG2RAD = Math.PI / 180;
 const IS_EMBEDDED = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
@@ -41,11 +33,6 @@ const LOW_TIER =
   (navigator.connection && navigator.connection.saveData === true);
 
 const GLOBE_DPR_CAP = IS_EMBEDDED ? 1.0 : LOW_TIER ? 1.0 : 1.15;
-const AURA_DPR_CAP = LOW_TIER ? 0.5 : 0.65;
-const AURA_COUNT = IS_EMBEDDED ? 14 : LOW_TIER ? 34 : 58;
-const CORONA_COUNT = IS_EMBEDDED ? 6 : LOW_TIER ? 10 : 18;
-const OCEAN_LIMIT = IS_EMBEDDED ? 16 : LOW_TIER ? 28 : 48;
-const ORBIT_LIMIT = IS_EMBEDDED ? 8 : LOW_TIER ? 12 : 18;
 const IDLE_FRAME_MS = LOW_TIER ? 32 : 16;
 const ACTIVE_FRAME_MS = LOW_TIER ? 20 : 16;
 
@@ -146,113 +133,6 @@ function getArcVecs(targetCode) {
   return out;
 }
 
-/** Pre-baked glowing orb sprites (zero per-particle gradients!) */
-function makeOrbSprite(innerHex, midRgba) {
-  const s = 18;
-  const c = document.createElement('canvas');
-  c.width = s;
-  c.height = s;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(s / 2, s / 2, 0.5, s / 2, s / 2, s / 2);
-  grad.addColorStop(0, innerHex);
-  grad.addColorStop(0.35, midRgba);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, s, s);
-  return c;
-}
-
-function makeAuraSprite(coreHex, midRgba) {
-  const s = 24;
-  const c = document.createElement('canvas');
-  c.width = s;
-  c.height = s;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(s / 2, s / 2, 0.4, s / 2, s / 2, s / 2);
-  grad.addColorStop(0, coreHex);
-  grad.addColorStop(0.24, midRgba);
-  grad.addColorStop(0.58, midRgba.replace(/[\d.]+\)$/, '0.14)'));
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, s, s);
-  return c;
-}
-
-const ORBS = [
-  makeOrbSprite('#FBEEF3', 'rgba(220, 148, 169, 0.74)'),
-  makeOrbSprite('#FFFFFF', 'rgba(238, 235, 248, 0.66)'),
-  makeOrbSprite('#EEEBF8', 'rgba(138, 129, 202, 0.72)')
-];
-
-const AURA_ORBS = [
-  makeAuraSprite('#FBEEF3', 'rgba(220, 148, 169, 0.86)'),
-  makeAuraSprite('#FFFFFF', 'rgba(238, 235, 248, 0.78)'),
-  makeAuraSprite('#EEEBF8', 'rgba(138, 129, 202, 0.84)')
-];
-
-const OCEAN_PARTICLES = Array.from({ length: 72 }, (_, i) => {
-  const s1 = Math.sin(i * 12.9898 + 1.1) * 43758.5453;
-  const s2 = Math.sin((i + 77) * 78.233 + 0.7) * 19453.123;
-  const s3 = Math.sin((i + 19) * 37.719) * 29481.41;
-  const r1 = s1 - Math.floor(s1);
-  const r2 = s2 - Math.floor(s2);
-  const r3 = s3 - Math.floor(s3);
-  const phi = (r1 - 0.5) * 136 * DEG2RAD;
-  return {
-    cosPhi: Math.cos(phi),
-    sinPhi: Math.sin(phi),
-    lon0: (r2 - 0.5) * Math.PI * 2,
-    speed: 0.045 + r3 * 0.095,
-    size: 4 + (i % 4) * 2.0,
-    tone: i % 9 === 0 ? 1 : i % 13 === 0 ? 2 : 0
-  };
-});
-
-const ORBIT_PARTICLES = Array.from({ length: 24 }, (_, i) => {
-  const s1 = Math.sin(i * 91.7 + 2.3) * 15731.3;
-  const r1 = s1 - Math.floor(s1);
-  return {
-    angle0: (i / 24) * Math.PI * 2 + r1 * 0.4,
-    radiusFactor: 0.90 + (i % 5) * 0.022,
-    speed: (i % 2 === 0 ? 1 : -1) * (0.04 + (i % 4) * 0.015),
-    size: 3.5 + (i % 3) * 2.1,
-    tone: i % 4 === 0 ? 1 : 0
-  };
-});
-
-function createAuraParticle(i, randomLife = false) {
-  const s1 = Math.sin(i * 19.31 + 0.7) * 43758.5453;
-  const s2 = Math.sin(i * 47.73 + 2.1) * 29481.41;
-  const s3 = Math.sin(i * 83.17 + 1.3) * 15731.3;
-  const r1 = s1 - Math.floor(s1);
-  const r2 = s2 - Math.floor(s2);
-  const r3 = s3 - Math.floor(s3);
-  return {
-    angle: (i / AURA_COUNT) * Math.PI * 2 + (r1 - 0.5) * 0.30,
-    life: randomLife ? r2 : 0,
-    rate: 0.14 + r3 * 0.20,
-    distFactor: 0.30 + r1 * 0.68,
-    swirl: (i % 2 === 0 ? 1 : -1) * (0.06 + r2 * 0.14),
-    size: 5.5 + r3 * 9.0,
-    tone: i % 7 === 0 ? 1 : i % 11 === 0 ? 2 : 0,
-    baseAlpha: 0.54 + r2 * 0.40
-  };
-}
-
-const CORONA_PARTICLES = Array.from({ length: CORONA_COUNT }, (_, i) => {
-  const s1 = Math.sin(i * 31.7 + 4.2) * 19453.12;
-  const r1 = s1 - Math.floor(s1);
-  return {
-    angle0: (i / CORONA_COUNT) * Math.PI * 2 + r1 * 0.22,
-    speed: (i % 2 === 0 ? 1 : -1) * (0.055 + r1 * 0.065),
-    radiusOffset: 1.03 + (i % 5) * 0.032,
-    pulseRate: 1.1 + r1 * 1.4,
-    pulsePhase: r1 * Math.PI * 2,
-    size: 6.5 + (i % 4) * 2.8,
-    tone: i % 4 === 0 ? 1 : 0
-  };
-});
-
 let sharedAtlasPromise = null;
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {
@@ -348,7 +228,7 @@ export function createEditorialGlobe(containerId, options = {}) {
   const state = {
     destroyed: false,
     dark: document.documentElement.dataset.theme !== 'light',
-    autoSpin: !PREFERS_REDUCED_MOTION && !IS_EMBEDDED,
+    autoSpin: false, // the globe draws only while something moves; Spin turns this on
     inView: true,
     tabVisible: !document.hidden,
     externalVisible: true,
@@ -371,32 +251,19 @@ export function createEditorialGlobe(containerId, options = {}) {
     lastX: 0,
     lastY: 0,
     idleTimer: 0,
-    phase: 0,
     width: 360,
     height: 360,
     dpr: 1,
-    auraW: 360,
-    auraH: 360,
-    auraDpr: 0.8,
     worldFeatures: null,
     fillBuckets: null,
     screenNodes: [],
     rafId: null,
     lastTs: performance.now(),
     lastDrawTs: 0,
-    auraSkip: false,
-    scrollPauseUntil: 0,
-    auraParticles: Array.from({ length: AURA_COUNT }, (_, i) => createAuraParticle(i, true))
+    scrollPauseUntil: 0
   };
 
   container.innerHTML = '';
-
-  // 1. Local Aura Canvas (Strictly inside Globe Box & Cover — clipped by parent overflow:hidden!)
-  const auraCanvas = document.createElement('canvas');
-  auraCanvas.className = 'globe-aura-canvas-local';
-  auraCanvas.setAttribute('aria-hidden', 'true');
-  container.appendChild(auraCanvas);
-  const auraCtx = auraCanvas.getContext('2d');
 
   // 2. Main Interactive 2D Canvas Globe (absolutely positioned to prevent ResizeObserver height loops!)
   const canvas = document.createElement('canvas');
@@ -616,66 +483,6 @@ export function createEditorialGlobe(containerId, options = {}) {
     return out;
   }
 
-  function renderAura(dt) {
-    if (!auraCtx || state.auraW < 10 || state.auraH < 10) return;
-    const w = state.auraW;
-    const h = state.auraH;
-    const cx = w / 2;
-    const cy = h / 2;
-    const baseR = Math.min(state.width, state.height) * 0.485;
-
-    auraCtx.setTransform(state.auraDpr, 0, 0, state.auraDpr, 0, 0);
-    auraCtx.clearRect(0, 0, w, h);
-
-    // 0. Soft ambient Vaultra rose-mauve atmospheric glow behind globe
-    const glowGrad = auraCtx.createRadialGradient(cx, cy, baseR * 0.68, cx, cy, baseR * 1.38);
-    glowGrad.addColorStop(0, 'rgba(182, 111, 194, 0.18)');
-    glowGrad.addColorStop(0.52, 'rgba(138, 129, 202, 0.08)');
-    glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    auraCtx.fillStyle = glowGrad;
-    auraCtx.fillRect(0, 0, w, h);
-
-    // 1. Twinkling corona particles orbiting just outside the rim (static halo glow is handled in 0%-CPU CSS!)
-    for (let i = 0; i < CORONA_PARTICLES.length; i++) {
-      const cp = CORONA_PARTICLES[i];
-      const ang = cp.angle0 + state.phase * cp.speed;
-      const rr = baseR * cp.radiusOffset;
-      const px = cx + Math.cos(ang) * rr;
-      const py = cy + Math.sin(ang) * rr;
-      const pulse = 0.45 + 0.55 * Math.sin(state.phase * cp.pulseRate + cp.pulsePhase);
-      const sz = cp.size * (0.75 + pulse * 0.35);
-      auraCtx.globalAlpha = 0.35 + pulse * 0.55;
-      auraCtx.drawImage(AURA_ORBS[cp.tone], px - sz / 2, py - sz / 2, sz, sz);
-    }
-
-    // 3. Radiating aura particles drifting gently outward from the globe rim
-    const hasCrit = state.currencies.some((c) => spcBucket(c) === 'red');
-    for (let i = 0; i < state.auraParticles.length; i++) {
-      const p = state.auraParticles[i];
-      if (!PREFERS_REDUCED_MOTION) {
-        p.life += dt * p.rate;
-        if (p.life >= 1) {
-          state.auraParticles[i] = createAuraParticle(i, false);
-          continue;
-        }
-      }
-      const easeOut = 1 - Math.pow(1 - p.life, 1.55);
-      const dist = baseR * 0.98 + easeOut * baseR * p.distFactor;
-      const ang = p.angle + p.swirl * p.life;
-      const px = cx + Math.cos(ang) * dist;
-      const py = cy + Math.sin(ang) * dist;
-      if (px < -16 || px > w + 16 || py < -16 || py > h + 16) continue;
-      const fade = Math.sin(p.life * Math.PI);
-      const alpha = fade * Math.sqrt(fade) * p.baseAlpha;
-      if (alpha < 0.02) continue;
-      const sz = p.size * (0.65 + (1 - p.life) * 0.45);
-      const spriteIdx = p.tone === 2 && !hasCrit ? 0 : p.tone;
-      auraCtx.globalAlpha = alpha;
-      auraCtx.drawImage(AURA_ORBS[spriteIdx], px - sz / 2, py - sz / 2, sz, sz);
-    }
-    auraCtx.globalAlpha = 1;
-  }
-
   function placeFloatLabel(elNode, vec, fx, fy, fz, rx, ry, ux, uy, uz, cx, cy, radius, w, h) {
     if (!vec || isCoverSlot()) {
       elNode.style.opacity = '0';
@@ -791,31 +598,6 @@ export function createEditorialGlobe(containerId, options = {}) {
       }
     }
 
-    // 4. Swirling internal ocean particles (ultra-fast pre-baked sprite stamps)
-    for (let i = 0; i < OCEAN_LIMIT; i++) {
-      const p = OCEAN_PARTICLES[i];
-      const lam = p.lon0 + state.phase * p.speed;
-      const px = p.cosPhi * Math.cos(lam);
-      const py = p.cosPhi * Math.sin(lam);
-      const pz = p.sinPhi;
-      const depth = px * fx + py * fy + pz * fz;
-      if (depth < 0.04) continue;
-      const sx = cx + radius * (px * rx + py * ry);
-      const sy = cy - radius * (px * ux + py * uy + pz * uz);
-      const sz = p.size * (0.7 + depth * 0.45);
-      ctx.drawImage(ORBS[p.tone], sx - sz / 2, sy - sz / 2, sz, sz);
-    }
-
-    // 5. Outer orbital sparkles inside the lens rim
-    for (let i = 0; i < ORBIT_LIMIT; i++) {
-      const o = ORBIT_PARTICLES[i];
-      const ang = o.angle0 + state.phase * o.speed;
-      const rr = baseR * o.radiusFactor;
-      const sx = cx + rr * Math.cos(ang);
-      const sy = cy + rr * Math.sin(ang);
-      ctx.drawImage(ORBS[o.tone], sx - o.size / 2, sy - o.size / 2, o.size, o.size);
-    }
-
     // 6. Precomputed geodesic arcs + luminous traveling comets from USD
     const arcTargets = getArcTargets();
     for (let a = 0; a < arcTargets.length; a++) {
@@ -849,17 +631,6 @@ export function createEditorialGlobe(containerId, options = {}) {
       ctx.lineWidth = isAct ? 1.8 : 1.0;
       ctx.stroke();
 
-      // Traveling comet sprite
-      const tPos = (state.phase * 0.30 + a * 0.21) % 1;
-      const idx = Math.min(count - 1, Math.floor(tPos * count));
-      const cvx = arr[idx * 4], cvy = arr[idx * 4 + 1], cvz = arr[idx * 4 + 2], clf = arr[idx * 4 + 3];
-      if (cvx * fx + cvy * fy + cvz * fz > 0.02) {
-        const rad = radius * (1 + clf * liftAmp);
-        const sx = cx + rad * (cvx * rx + cvy * ry);
-        const sy = cy - rad * (cvx * ux + cvy * uy + cvz * uz);
-        const cSz = isAct ? 11 : 7.5;
-        ctx.drawImage(isCrit ? ORBS[2] : ORBS[0], sx - cSz / 2, sy - cSz / 2, cSz, cSz);
-      }
     }
 
     // 7. Interactive Currency Beacon Nodes (for crisp hover/click targeting)
@@ -881,15 +652,6 @@ export function createEditorialGlobe(containerId, options = {}) {
       const r = isSel || isHov ? 4.8 : isFocal ? 3.2 : 1.9;
       let alpha = 0.45 + depth * 0.55;
       if (state.spcFilter !== 'all' && !isSel && b !== state.spcFilter) alpha *= 0.22;
-
-      if (isSel && !cover) {
-        const pulse = (state.phase * 0.85) % 1;
-        ctx.beginPath();
-        ctx.arc(sx, sy, r + pulse * 13, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(220, 148, 169, ${(1 - pulse) * 0.84})`;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
 
       ctx.globalAlpha = alpha;
       ctx.fillStyle = isSel ? '#FFFFFF' : bucketNodeColor(b);
@@ -939,17 +701,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     canvas.width = Math.round(w * state.dpr);
     canvas.height = Math.round(h * state.dpr);
 
-    state.auraW = w + 96;
-    state.auraH = h + 96;
-    const maxDim = Math.max(state.auraW, state.auraH);
-    const maxCap = IS_EMBEDDED ? 480 : 768;
-    state.auraDpr = Math.min(window.devicePixelRatio || 1, AURA_DPR_CAP, maxCap / maxDim);
-    auraCanvas.width = Math.max(1, Math.round(state.auraW * state.auraDpr));
-    auraCanvas.height = Math.max(1, Math.round(state.auraH * state.auraDpr));
-
     buildStaticCaches();
     renderFrame();
-    renderAura(0);
   }
 
   function pickNode(mx, my) {
@@ -996,7 +749,6 @@ export function createEditorialGlobe(containerId, options = {}) {
 
     const dt = Math.min(0.06, Math.max(0.001, (ts - state.lastTs) / 1000));
     state.lastTs = ts;
-    state.phase += dt;
     if (state.idleTimer > 0) state.idleTimer -= dt;
 
     state.zoom += (state.targetZoom - state.zoom) * Math.min(1, dt * 8);
@@ -1022,9 +774,6 @@ export function createEditorialGlobe(containerId, options = {}) {
     }
 
     renderFrame();
-    if ((state.auraSkip = !state.auraSkip)) {
-      renderAura(dt * 2);
-    }
 
     const moving =
       state.autoSpin ||
@@ -1033,7 +782,7 @@ export function createEditorialGlobe(containerId, options = {}) {
       Math.abs(state.targetZoom - state.zoom) > 0.004 ||
       Math.hypot(state.velLon, state.velLat) > 0.01;
 
-    if (moving || !IS_EMBEDDED) {
+    if (moving) {
       state.rafId = requestAnimationFrame(loop);
     } else {
       state.rafId = null;
@@ -1154,7 +903,6 @@ export function createEditorialGlobe(containerId, options = {}) {
     state.externalVisible = Boolean(d.visible);
     if (state.externalVisible && state.tabVisible && state.inView) {
       renderFrame();
-      renderAura(0);
       ensureLoop();
     } else if (!state.externalVisible && state.rafId) {
       cancelAnimationFrame(state.rafId);
@@ -1194,7 +942,6 @@ export function createEditorialGlobe(containerId, options = {}) {
     state.worldFeatures = feats;
     rebuildFillBuckets();
     renderFrame();
-    renderAura(0);
     ensureLoop();
   });
 
@@ -1261,7 +1008,6 @@ export function createEditorialGlobe(containerId, options = {}) {
         buildStaticCaches();
         rebuildFillBuckets();
         renderFrame();
-        renderAura(0);
       });
     },
     resize() {
