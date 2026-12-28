@@ -4,7 +4,7 @@
 
 Setiap hari situs ini memeriksa 150 mata uang terhadap dolar AS dan menjawab tiga pertanyaan: apakah sebuah mata uang bergerak di luar rentang normalnya, apakah penyebabnya dolar atau negaranya sendiri, dan seberapa lebar rentang yang mungkin untuk 30 hari bursa ke depan.
 
-**Halaman langsung:** [muhamad-fadhli-alfarizi.github.io/world-currency-monitor](https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/). Desain sebelumnya masih ada di [`/classic/`](https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/classic/).
+**Halaman langsung:** [fadhlialfarizi.github.io/world-currency-monitor](https://fadhlialfarizi.github.io/world-currency-monitor/). Desain sebelumnya masih ada di [`/classic/`](https://fadhlialfarizi.github.io/world-currency-monitor/classic/).
 
 ## Temuan utama
 
@@ -100,4 +100,4 @@ tests/                         tes R dan JavaScript
 
 ## Penulis dan lisensi
 
-Muhamad Fadhli Alfarizi ([portofolio](https://muhamad-fadhli-alfarizi.github.io), [LinkedIn](https://www.linkedin.com/in/fadhlialfarizi)). Kontributor: [Febrianggi](https://github.com/Febrianggi). Kode memakai [lisensi MIT](LICENSE); font, peta, dan library memakai lisensinya masing-masing yang disimpan di sampingnya.
+Muhamad Fadhli Alfarizi ([portofolio](https://fadhlialfarizi.github.io), [LinkedIn](https://www.linkedin.com/in/fadhlialfarizi)). Kontributor: [Febrianggi](https://github.com/Febrianggi). Kode memakai [lisensi MIT](LICENSE); font, peta, dan library memakai lisensinya masing-masing yang disimpan di sampingnya.

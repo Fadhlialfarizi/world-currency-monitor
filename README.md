@@ -4,7 +4,7 @@
 
 Every day this site checks 150 currencies against the US dollar and answers three questions: did a currency move outside its own normal range, did the dollar or the country cause it, and how wide is the likely range for the next 30 trading days.
 
-**Live page:** [muhamad-fadhli-alfarizi.github.io/world-currency-monitor](https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/). The earlier design is still at [`/classic/`](https://muhamad-fadhli-alfarizi.github.io/world-currency-monitor/classic/).
+**Live page:** [fadhlialfarizi.github.io/world-currency-monitor](https://fadhlialfarizi.github.io/world-currency-monitor/). The earlier design is still at [`/classic/`](https://fadhlialfarizi.github.io/world-currency-monitor/classic/).
 
 ## Key findings
 
@@ -100,4 +100,4 @@ tests/                         R and JavaScript tests
 
 ## Authors and licence
 
-Muhamad Fadhli Alfarizi ([portfolio](https://muhamad-fadhli-alfarizi.github.io), [LinkedIn](https://www.linkedin.com/in/fadhlialfarizi)). Contributor: [Febrianggi](https://github.com/Febrianggi). Code under the [MIT licence](LICENSE); fonts, map and libraries keep their own licences, stored next to them.
+Muhamad Fadhli Alfarizi ([portfolio](https://fadhlialfarizi.github.io), [LinkedIn](https://www.linkedin.com/in/fadhlialfarizi)). Contributor: [Febrianggi](https://github.com/Febrianggi). Code under the [MIT licence](LICENSE); fonts, map and libraries keep their own licences, stored next to them.
