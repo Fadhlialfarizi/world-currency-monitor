@@ -611,6 +611,210 @@
           "date_30d": "2027-02-05"
         }
       }
+    },
+    {
+      "origin_date": "2026-12-28",
+      "created_utc": "2026-12-29T08:56:29Z",
+      "forecasts": {
+        "ARS": {
+          "spot_origin": 1632.92,
+          "model_id": "arima",
+          "model_label": "ARIMA",
+          "fc_5d": 1637.89,
+          "fc_15d": 1647.83,
+          "fc_30d": 1662.74,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "AUD": {
+          "spot_origin": 1.53988,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 1.53988,
+          "fc_15d": 1.53988,
+          "fc_30d": 1.53988,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "BOB": {
+          "spot_origin": 11.6807,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 11.6807,
+          "fc_15d": 11.6807,
+          "fc_30d": 11.6807,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "BRL": {
+          "spot_origin": 5.65258,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 5.65258,
+          "fc_15d": 5.65258,
+          "fc_30d": 5.65258,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "CHF": {
+          "spot_origin": 0.86507,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 0.86507,
+          "fc_15d": 0.86507,
+          "fc_30d": 0.86507,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "CNY": {
+          "spot_origin": 6.68474,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 6.68474,
+          "fc_15d": 6.68474,
+          "fc_30d": 6.68474,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "EUR": {
+          "spot_origin": 0.93619,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 0.93619,
+          "fc_15d": 0.93619,
+          "fc_30d": 0.93619,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "GBP": {
+          "spot_origin": 0.78345,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 0.78345,
+          "fc_15d": 0.78345,
+          "fc_30d": 0.78345,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "IDR": {
+          "spot_origin": 18444.9,
+          "model_id": "gjr_garch",
+          "model_label": "GJR-GARCH",
+          "fc_5d": 18477.7,
+          "fc_15d": 18545.79,
+          "fc_30d": 18648.39,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "INR": {
+          "spot_origin": 93.2252,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 93.2252,
+          "fc_15d": 93.2252,
+          "fc_30d": 93.2252,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "JPY": {
+          "spot_origin": 162.3547,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 162.3547,
+          "fc_15d": 162.3547,
+          "fc_30d": 162.3547,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "KRW": {
+          "spot_origin": 1337.2,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 1337.2,
+          "fc_15d": 1337.2,
+          "fc_30d": 1337.2,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "MXN": {
+          "spot_origin": 19.9047,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 19.9047,
+          "fc_15d": 19.9047,
+          "fc_30d": 19.9047,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "MYR": {
+          "spot_origin": 4.15778,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 4.15778,
+          "fc_15d": 4.15778,
+          "fc_30d": 4.15778,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "NGN": {
+          "spot_origin": 1396.03,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 1396.03,
+          "fc_15d": 1396.03,
+          "fc_30d": 1396.03,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "SGD": {
+          "spot_origin": 1.30076,
+          "model_id": "naive",
+          "model_label": "Naive",
+          "fc_5d": 1.30076,
+          "fc_15d": 1.30076,
+          "fc_30d": 1.30076,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "TRY": {
+          "spot_origin": 51.646,
+          "model_id": "ets",
+          "model_label": "ETS",
+          "fc_5d": 51.8732,
+          "fc_15d": 52.3101,
+          "fc_30d": 52.9724,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        },
+        "ZAR": {
+          "spot_origin": 17.7964,
+          "model_id": "theta",
+          "model_label": "Theta",
+          "fc_5d": 17.78,
+          "fc_15d": 17.7569,
+          "fc_30d": 17.7221,
+          "date_5d": "2027-01-04",
+          "date_15d": "2027-01-18",
+          "date_30d": "2027-02-08"
+        }
+      }
     }
   ]
 }

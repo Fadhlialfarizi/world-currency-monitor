@@ -1,7 +1,7 @@
 {
   "schema_version": "3.0",
-  "updated_at_utc": "2026-12-28T08:59:37Z",
-  "history_end": "2026-12-25",
+  "updated_at_utc": "2026-12-29T08:56:29Z",
+  "history_end": "2026-12-28",
   "summary": {
     "total_checked": 150,
     "valid_currencies": 150,
@@ -29,14 +29,14 @@
     },
     {
       "code": "AWG",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
     },
     {
       "code": "BBD",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
@@ -57,14 +57,14 @@
     },
     {
       "code": "BHD",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
     },
     {
       "code": "BSD",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
@@ -83,7 +83,7 @@
       "date": "2025-02-26",
       "type": "feed_glitch_snapback",
       "severity": "warn",
-      "raw_value": 1.251,
+      "raw_value": 1.25102,
       "repaired_value": 3466.67,
       "detail": "1-day snap-back quote glitch (|log-jump|=7.93) repaired using adjacent sessions."
     },
@@ -92,7 +92,7 @@
       "date": "2025-03-31",
       "type": "feed_glitch_snapback",
       "severity": "warn",
-      "raw_value": 1.2657,
+      "raw_value": 1.26574,
       "repaired_value": 3485,
       "detail": "1-day snap-back quote glitch (|log-jump|=7.92) repaired using adjacent sessions."
     },
@@ -105,14 +105,14 @@
     },
     {
       "code": "QAR",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
     },
     {
       "code": "SAR",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "type": "stale_quote_run",
       "severity": "warn",
       "detail": "Floating currency exhibited 226 consecutive identical quotes (possible stale feed)."
