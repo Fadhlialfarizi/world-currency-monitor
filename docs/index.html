@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#07070d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link rel="preload" href="fonts/inter-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/monitor.css?v=5" />
+  <link rel="stylesheet" href="css/monitor.css?v=6" />
   <script>
     // before first paint, so the page never flashes the wrong theme
     try { if (localStorage.getItem('wcm-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* storage blocked: dark theme */ }
@@ -37,9 +37,26 @@
 
   <main>
     <section id="home" class="page cover is-active" aria-label="Cover">
+      <div class="cover__fx" aria-hidden="true">
+        <div class="cover__rays"></div>
+        <svg class="cover__rings" viewBox="0 0 800 800" fill="none">
+          <g class="ring-outer">
+            <circle cx="400" cy="400" r="384" stroke="currentColor" stroke-width="1" stroke-dasharray="2 12" opacity="0.45"/>
+            <circle cx="400" cy="16" r="3" fill="currentColor" opacity="0.65"/>
+            <circle cx="784" cy="400" r="2.5" fill="currentColor" opacity="0.5"/>
+            <circle cx="400" cy="784" r="3" fill="currentColor" opacity="0.55"/>
+            <circle cx="16" cy="400" r="2.5" fill="currentColor" opacity="0.5"/>
+          </g>
+          <g class="ring-inner">
+            <circle cx="400" cy="400" r="356" stroke="currentColor" stroke-width="1" stroke-dasharray="22 12 3 12" opacity="0.55"/>
+            <circle cx="400" cy="400" r="338" stroke="currentColor" stroke-width="0.7" opacity="0.22"/>
+          </g>
+        </svg>
+      </div>
       <div id="cover-globe"></div>
+      <div class="cover__flanks" id="cover-flanks"></div>
       <div class="cover__copy">
-        <p class="cover__eyebrow" id="cover-date" data-t="loading"></p>
+        <p class="cover__pill"><svg viewBox="0 0 25 28" aria-hidden="true"><path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/><path d="M17 11.4h6.1L5.9 26.6H-.2Z"/></svg><span id="cover-date" data-t="loading"></span></p>
         <h1><span data-t="cover1"></span> <span data-t="cover2"></span></h1>
         <p class="cover__sub" data-t="coverSub"></p>
         <a class="cover__cta" href="#overview"><span data-t="coverGo"></span><svg viewBox="0 0 13 13" width="14" height="14" aria-hidden="true"><path d="M1.5 6.5h10M7.3 2.3l4.2 4.2-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
@@ -77,6 +94,6 @@
   </main>
 
   <noscript><p class="wait">This page needs JavaScript to draw the charts.</p></noscript>
-  <script type="module" src="js/monitor.js?v=7"></script>
+  <script type="module" src="js/monitor.js?v=8"></script>
 </body>
 </html>

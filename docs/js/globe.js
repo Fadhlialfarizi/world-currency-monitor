@@ -11,7 +11,7 @@
  */
 import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=13';
 import earcut from '../vendor/earcut.js';
-import { createGlow } from './glow.js?v=3';
+import { createGlow } from './glow.js?v=4';
 
 const RAD = Math.PI / 180;
 const CAM = 6;        // camera distance in globe radii
@@ -190,11 +190,13 @@ void main(){
     float w = min(fwidth(lon), fwidth(degrees(atan(-vDir.x, -vDir.z)))); // atan jumps at longitude 180
     float g = max(ruler(lat, 30., fwidth(lat)), abs(lat) > 75. ? 0. : ruler(lon, 30., w));
     c = mix(c, ink, g * 0.095);
-    c = mix(c, rimCol, pow(rim, 3.0) * (dark > 0.5 ? 0.42 : 0.24));
+    vec3 atmo = mix(rimCol, vec3(0.95, 0.78, 0.98), dark * 0.34);
+    c = mix(c, atmo, pow(rim, 2.7) * (dark > 0.5 ? 0.56 : 0.28));
     o = vec4(c, 1.); return;
   }
   vec3 c = vCol * (0.62 + 0.44 * light) * (1.0 - 0.16 * pow(rim, 2.2));
-  c = mix(c, rimCol, pow(rim, 3.6) * (dark > 0.5 ? 0.24 : 0.12));
+  vec3 atmoLand = mix(rimCol, vec3(0.95, 0.78, 0.98), dark * 0.30);
+  c = mix(c, atmoLand, pow(rim, 3.2) * (dark > 0.5 ? 0.34 : 0.16));
   if (lit(hot.x)) c = mix(c, ink, .24);
   o = vec4(c, 1.);
 }`;
