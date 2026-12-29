@@ -4,7 +4,16 @@
  * for instantaneous Light/Dark theme synchronization and publication-grade typography.
  */
 
-import { fmtNum, fmtShortDate } from './data.js?v=11';
+import { fmtNum, fmtShortDate } from './data.js?v=12';
+
+function chartPointer(e, canvas, layout) {
+  if (!layout) return null;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  if (mx < layout.padL - 8 || mx > rect.width - layout.padR + 8) return null;
+  const frac = Math.max(0, Math.min(1, (mx - layout.padL) / Math.max(1, layout.plotW)));
+  return { mx, my: e.clientY - rect.top, idx: Math.round(frac * (layout.totalN - 1)) };
+}
 
 /**
  * Exports any high-DPI chart container canvas as a crisp, theme-matched PNG file.
@@ -342,16 +351,9 @@ export function createForecastChart(containerId) {
   }
 
   function onPointer(e) {
-    if (!layout) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    if (mx < layout.padL - 8 || mx > rect.width - layout.padR + 8) {
-      clearHover();
-      return;
-    }
-    const frac = Math.max(0, Math.min(1, (mx - layout.padL) / Math.max(1, layout.plotW)));
-    const idx = Math.round(frac * (layout.totalN - 1));
+    const pointer = chartPointer(e, canvas, layout);
+    if (!pointer) return clearHover();
+    const { mx, my, idx } = pointer;
     if (idx !== hoverIdx) {
       hoverIdx = idx;
       draw();
@@ -786,16 +788,9 @@ export function createControlChart(containerId) {
   }
 
   function onPointer(e) {
-    if (!layout) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    if (mx < layout.padL - 8 || mx > rect.width - layout.padR + 8) {
-      clearHover();
-      return;
-    }
-    const frac = Math.max(0, Math.min(1, (mx - layout.padL) / Math.max(1, layout.plotW)));
-    const idx = Math.round(frac * (layout.totalN - 1));
+    const pointer = chartPointer(e, canvas, layout);
+    if (!pointer) return clearHover();
+    const { mx, my, idx } = pointer;
     if (idx !== hoverIdx) {
       hoverIdx = idx;
       draw();
@@ -978,13 +973,9 @@ export function createComparisonChart(containerId) {
   }
 
   function onPointer(e) {
-    if (!layout) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    if (mx < layout.padL - 8 || mx > rect.width - layout.padR + 8) { clearHover(); return; }
-    const frac = Math.max(0, Math.min(1, (mx - layout.padL) / Math.max(1, layout.plotW)));
-    const idx = Math.round(frac * (layout.totalN - 1));
+    const pointer = chartPointer(e, canvas, layout);
+    if (!pointer) return clearHover();
+    const { mx, my, idx } = pointer;
     if (idx !== hoverIdx) { hoverIdx = idx; draw(); }
     let html = `<div class="chart-tooltip__date">${layout.dates[idx]} (Base=100)</div>`;
     for (const s of layout.normSeries) {

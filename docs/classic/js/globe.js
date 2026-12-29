@@ -21,7 +21,7 @@ import {
   spcBucket,
   statusMeta,
   plainStatusSentence
-} from './data.js?v=11';
+} from './data.js?v=12';
 
 const TOPO_URL = 'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js';
 const ATLAS_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json';

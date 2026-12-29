@@ -195,51 +195,39 @@ export const CURRENCY_GEO = {
 };
 
 /* ---------- Caching Data Fetchers ---------- */
+// Resolve relative to this module so the dashboard and Classic use the same data.
 const detailCache = new Map();
+async function loadJson(path) {
+  const response = await fetch(new URL('../data/' + path, import.meta.url), { cache: 'no-cache' });
+  if (!response.ok) throw new Error('Unable to load ' + path + ' (HTTP ' + response.status + ')');
+  return response.json();
+}
 
+let snapshot;
 export async function fetchSummary() {
-  const resp = await fetch('data/summary.json', { cache: 'no-cache' });
-  if (!resp.ok) throw new Error(`Unable to load summary (HTTP ${resp.status})`);
-  return resp.json();
-}
-
-export async function fetchCurrencyDetail(code) {
-  if (detailCache.has(code)) return detailCache.get(code);
-  const resp = await fetch(`data/currencies/${encodeURIComponent(code)}.json`, { cache: 'no-cache' });
-  if (!resp.ok) throw new Error(`Unable to load ${code} data (HTTP ${resp.status})`);
-  const json = await resp.json();
-  detailCache.set(code, json);
-  return json;
-}
-
-export async function fetchAuditLog() {
-  try {
-    const resp = await fetch('data/audit_log.json', { cache: 'no-cache' });
-    if (!resp.ok) return null;
-    return resp.json();
-  } catch (_) {
-    return null;
+  const summary = await loadJson('summary.json');
+  const version = summary.meta.updated_at_utc;
+  if (snapshot !== version) {
+    detailCache.clear();
+    snapshot = version;
   }
+  return summary;
 }
+export const fetchAuditLog = () => loadJson('audit_log.json').catch(() => null);
+export const fetchGlobalFactors = () => loadJson('global_factors.json').catch(() => null);
+export const fetchCvSummary = () => loadJson('cv_summary.json').catch(() => null);
+export const fetchAnomalies = () => loadJson('anomalies.json').catch(() => null);
 
-export async function fetchGlobalFactors() {
-  try {
-    const resp = await fetch('data/global_factors.json', { cache: 'no-cache' });
-    if (!resp.ok) return null;
-    return resp.json();
-  } catch (_) {
-    return null;
+export function fetchCurrencyDetail(code) {
+  if (!detailCache.has(code)) {
+    const pending = loadJson('currencies/' + encodeURIComponent(code) + '.json')
+      .catch(error => {
+        if (detailCache.get(code) === pending) detailCache.delete(code);
+        throw error;
+      });
+    detailCache.set(code, pending);
   }
-}
-
-export async function fetchCvSummary() {
-  try {
-    const resp = await fetch('data/cv_summary.json', { cache: 'no-cache' });
-    if (!resp.ok) return null;
-    return resp.json();
-  } catch (_) {
-    return null;
-  }
+  return detailCache.get(code);
 }
 
 const WATCHLIST_KEY = 'currency-monitor-watchlist';
@@ -264,17 +252,41 @@ export const BASE_CURRENCIES = {
   GBP: { code: 'GBP', symbol: '£', name: 'British Pound' }
 };
 
+// The R pipeline compares the last observation to n - 1 and n - 22.
+export function changePct(values, lag) {
+  const last = values.at(-1), start = values.at(-1 - lag);
+  if (![last, start].every(v => Number.isFinite(v) && v > 0)) return null;
+  return (last / start - 1) * 100;
+}
+
+function quoteChanges(actual) {
+  return { chg_1d_pct: changePct(actual, 1), chg_30d_pct: changePct(actual, 22) };
+}
+
+// The two legs must share a calendar. Never substitute today's spot for a missing past rate.
+function checkCalendar(quote, base, field) {
+  const size = quote[field].length;
+  const sameDates = (!quote.dates && !base.dates) ||
+    (quote.dates?.length === size && base.dates?.length === size &&
+     quote.dates.every((date, i) => date === base.dates[i]));
+  if (!sameDates || size !== base[field].length) throw new Error('Currency calendars do not match');
+}
+
 /**
  * Triangulates currency rates & forecast into a chosen base currency (USD, EUR, IDR, JPY, GBP).
  */
 export function convertDetailToBase(detail, baseCode, baseDetail) {
   if (!detail || baseCode === 'USD' || !baseDetail) return { detail, scale: 1, baseCode: 'USD' };
-  const bSpot = Number(baseDetail.spot) || 1;
+  checkCalendar(detail.series, baseDetail.series, 'actual');
+  checkCalendar(detail.forecast, baseDetail.forecast, 'point');
+  const bSpot = baseDetail.spot;
+  if (!Number.isFinite(bSpot) || bSpot <= 0) throw new Error('Invalid base rate');
   const isSelf = detail.code === baseCode;
   const divArr = (arr, refArr) => arr.map((v, i) => {
     if (isSelf) return 1;
-    const denom = Number(refArr[i]) || bSpot;
-    return v / denom;
+    const denom = refArr[i];
+    if (!Number.isFinite(denom) || denom <= 0) throw new Error('Invalid base observation');
+    return Number.isFinite(v) ? v / denom : null;
   });
 
   const baseHist = baseDetail.series.actual;
@@ -320,6 +332,7 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
       base: baseCode,
       digits,
       spot: spotCross,
+      ...quoteChanges(crossActual),
       models: convModels,
       series: {
         ...detail.series,
@@ -335,12 +348,15 @@ export function convertDetailToBase(detail, baseCode, baseDetail) {
   };
 }
 
+/** A change as seen from the selected currency: above zero means it weakened, also when the rate is flipped. */
+export const weakening = (detail, change) => (Number.isFinite(change) ? (detail.inverted ? -change : change) : null);
+
 /**
  * Inverts quote direction: "per 1 Base" (e.g., 1 USD = 16,800 IDR) -> "per 1 Foreign" (1 IDR = 0.0000595 USD).
  */
 export function invertDetailQuote(detail) {
   if (!detail || !detail.spot) return detail;
-  const invArr = (arr) => (Array.isArray(arr) ? arr.map((v) => (Number(v) > 0 ? 1 / Number(v) : 0)) : arr);
+  const invArr = (arr) => (Array.isArray(arr) ? arr.map((v) => (Number.isFinite(v) && v > 0 ? 1 / v : null)) : arr);
   const invFc = (f) => (!f ? f : ({
     ...f,
     point: invArr(f.point),
@@ -349,6 +365,7 @@ export function invertDetailQuote(detail) {
     lo95: invArr(f.hi95),
     hi95: invArr(f.lo95)
   }));
+  const actual = invArr(detail.series.actual);
   const spotInv = 1 / Number(detail.spot);
   const dig = spotInv >= 1000 ? 2 : spotInv >= 10 ? 4 : spotInv >= 0.01 ? 5 : 6;
   const invModels = {};
@@ -362,12 +379,11 @@ export function invertDetailQuote(detail) {
     inverted: true,
     digits: dig,
     spot: spotInv,
-    chg_1d_pct: detail.chg_1d_pct ? -detail.chg_1d_pct : 0,
-    chg_30d_pct: detail.chg_30d_pct ? -detail.chg_30d_pct : 0,
+    ...quoteChanges(actual),
     models: invModels,
     series: {
       ...detail.series,
-      actual: invArr(detail.series.actual),
+      actual,
       fitted: invArr(detail.series.fitted)
     },
     forecast: {
