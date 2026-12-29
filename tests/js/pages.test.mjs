@@ -95,6 +95,32 @@ for (const dir of ['js', 'classic/js']) {
     assert.ok(picked.length <= 1);
   });
 
+  if (!classic) {
+    test(`docs/${dir}: without WebGL2 the globe uses a 3D canvas sphere, never a flat 2D map`, async () => {
+      const host = mount('globe'), picked = [];
+      host.clientWidth = 0; host.clientHeight = 0;
+      const globe = createEditorialGlobe('globe', { text, tip: () => '', say: () => '', onSelectCurrency: (c) => picked.push(c) });
+      await load(); await settle();
+      globe.setCurrencies([{ code: 'IDR', name: 'Rupiah', spot: 1, digits: 2, regime: 'active', latest_z: 0, spc_status: 'In-Control', chg_1d_pct: 0 }]);
+      drawn.length = 0;
+      globe.resize();
+      assert.equal(host.find((e) => e.attrs?.class === 'globe-flat' || e.tag === 'svg'), null);
+      assert.ok(host.find((e) => e.tag === 'canvas' && e.className === 'globe3d__canvas'));
+      host.clientWidth = 800; host.clientHeight = 400;
+      globe.resize();
+      runFrames(3);
+      assert.ok(drawn.length > 0, '3D sphere fallback should draw to canvas');
+      for (const item of drawn) {
+        if (Array.isArray(item)) assert.ok(Number.isFinite(item[0]) && Number.isFinite(item[1]), `non-finite coordinate: ${item}`);
+      }
+      fire(host, 'pointerdown', { clientX: 10, clientY: 10 }); fire(host, 'pointerup', { clientX: 10, clientY: 10 });
+      assert.deepEqual(picked, []);
+      fire(host, 'pointerdown', { clientX: 400, clientY: 200 }); fire(host, 'pointerup', { clientX: 400, clientY: 200 });
+      assert.deepEqual(picked, ['IDR']);
+      globe.destroy();
+    });
+  }
+
   const { renderKpisAndBriefing, renderExplorerList } = classic ? await import(`../../docs/${dir}/ui.js`) : {};
 
   old(`docs/${dir}: the alert subtitle needs both ends of the usual range`, () => {

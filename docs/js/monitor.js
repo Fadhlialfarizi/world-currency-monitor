@@ -6,7 +6,7 @@ import {
   CURRENCY_GEO, BASE_CURRENCIES, fetchSummary, fetchCurrencyDetail, fetchAuditLog, fetchGlobalFactors, fetchCvSummary,
   convertDetailToBase, invertDetailQuote, weakening, loadWatchlist, saveWatchlist
 } from './data.js?v=13';
-import { createEditorialGlobe } from './globe.js?v=33';
+import { createEditorialGlobe } from './globe.js?v=34';
 import { controlPlot, rangePlot, comparePlot, HUES } from './plots.js?v=1';
 
 const $ = (id) => document.getElementById(id);
@@ -415,6 +415,42 @@ function renderMethod() {
 /* ---------- Start and events ---------- */
 let globe = null, cover = null, compareOn = false, factorsLoading = false;
 
+function ensureCover() {
+  if (cover || !S.sum) return cover;
+  cover = createEditorialGlobe('cover-globe', {
+    scene: (w, h) => {
+      const copy = document.querySelector('.cover__copy');
+      const r = Math.min(Math.max(0.34 * w, 230), 0.62 * h);
+      const top = copy ? copy.offsetTop + copy.offsetHeight + 28 : h * 0.44;
+      return { x: w / 2, y: top + r, r };
+    },
+    glow: true, text: () => ({})
+  });
+  S.still = { on: true, off: false }[store('wcm-still')] ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
+  cover?.setCurrencies(S.sum.currencies);
+  cover?.setAutoSpin(true);
+  cover?.pause(S.page !== 'home' || S.still);
+  renderPause();
+  return cover;
+}
+
+function ensureGlobe() {
+  if (globe || !S.sum) return globe;
+  globe = createEditorialGlobe('globe', {
+    onSelectCurrency: (c) => select(c),
+    glow: { on: true, off: false }[store('wcm-glow')], onGlow: (on) => store('wcm-glow', on ? 'on' : 'off'),
+    tip: (c) => `<strong>${esc(currencyName(c.code))}</strong><br>${rate(c.spot)} ${L('per 1 USD', 'per 1 USD')}<br><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span> ${L('today', 'hari ini')}<br>${status(c)}`,
+    say: (c) => `${headline(c)}. ${status(c)}.`,
+    text: () => ({ label: L('World map. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The list of currencies below holds the same data.', 'Peta dunia. Tombol panah memutar, plus dan minus memperbesar atau memperkecil, Enter membuka negara di tengah. Daftar mata uang di bawah memuat data yang sama.'), zoomIn: L('Zoom in', 'Perbesar'), zoomOut: L('Zoom out', 'Perkecil'), glow: L('Moving light', 'Cahaya bergerak'), stronger: L('Stronger', 'Menguat'), normal: L('Normal', 'Biasa'), weaker: L('Weaker', 'Melemah'), fixed: L('Fixed or US dollar', 'Kurs tetap atau dolar AS'), failed: L('The map could not be loaded. The list below holds the same data.', 'Peta gagal dimuat. Daftar di bawah memuat data yang sama.') })
+  });
+  globe?.setCurrencies(S.sum.currencies);
+  globe?.setSpcFilter(S.map);
+  const mode = document.querySelector('[data-mode][aria-pressed="true"]')?.dataset.mode;
+  if (mode) globe?.setLayerMode(mode);
+  if (S.code) globe?.focusCurrency(S.code, true);
+  return globe;
+}
+
 function showPage(next, { push = true } = {}) {
   const target = PAGES.has(next) ? next : 'home';
   S.page = target;
@@ -428,17 +464,28 @@ function showPage(next, { push = true } = {}) {
   });
   if (push) history.replaceState(null, '', `#${target}`);
   scrollTo(0, 0);
-  cover?.pause(target !== 'home' || S.still);
-  if (target === 'home') requestAnimationFrame(() => cover?.resize());
-  else if (target === 'overview') requestAnimationFrame(() => { globe?.resize(); globe?.focusCurrency(S.code); });
-  else if (target === 'explorer') requestAnimationFrame(() => renderSheet());
-  else if (target === 'compare') {
-    if (!S.factors && !factorsLoading) {
-      factorsLoading = true;
-      fetchGlobalFactors().then((f) => { S.factors = f; compareOn = true; renderCompare(); }).catch(() => { compareOn = true; renderCompare(); });
-    } else {
-      compareOn = true;
-      requestAnimationFrame(() => renderCompare());
+  if (target === 'home') {
+    globe?.pause(true);
+    ensureCover();
+    cover?.pause(S.still);
+    requestAnimationFrame(() => cover?.resize());
+  } else if (target === 'overview') {
+    cover?.pause(true);
+    ensureGlobe();
+    globe?.pause(false);
+    requestAnimationFrame(() => { globe?.resize(); globe?.focusCurrency(S.code); });
+  } else {
+    cover?.pause(true);
+    globe?.pause(true);
+    if (target === 'explorer') requestAnimationFrame(() => renderSheet());
+    else if (target === 'compare') {
+      if (!S.factors && !factorsLoading) {
+        factorsLoading = true;
+        fetchGlobalFactors().then((f) => { S.factors = f; compareOn = true; renderCompare(); }).catch(() => { compareOn = true; renderCompare(); });
+      } else {
+        compareOn = true;
+        requestAnimationFrame(() => renderCompare());
+      }
     }
   }
 }
@@ -470,7 +517,7 @@ document.addEventListener('click', async (e) => {
   if (D.sheetTab) { S.sheetTab = D.sheetTab; renderSheet(); $('sheet').querySelector(`[data-sheet-tab="${D.sheetTab}"]`)?.focus({ preventScroll: true }); }
   else if (D.lang) { S.lang = D.lang; store('wcm-lang', S.lang); renderEverything(); }
   else if (b.id === 'theme') { const r = document.documentElement, light = r.dataset.theme !== 'light'; if (light) r.dataset.theme = 'light'; else delete r.dataset.theme; store('wcm-theme', light ? 'light' : 'dark'); renderChrome(); globe?.setTheme(); cover?.setTheme(); }
-  else if (b.id === 'cover-pause') { S.still = !S.still; store('wcm-still', S.still ? 'on' : 'off'); cover.pause(S.page !== 'home' || S.still); renderPause(); }
+  else if (b.id === 'cover-pause') { S.still = !S.still; store('wcm-still', S.still ? 'on' : 'off'); cover?.pause(S.page !== 'home' || S.still); renderPause(); }
   else if (D.mode) { globe?.setLayerMode(D.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }
   else if (D.star) { S.stars = S.stars.includes(D.star) ? S.stars.filter((c) => c !== D.star) : [...S.stars, D.star]; saveWatchlist(S.stars); const inSheet = $('sheet').contains(b); renderSheet(); renderRows(); (inSheet ? $('sheet') : $('all')).querySelector(`[data-star="${D.star}"]`)?.focus({ preventScroll: true }); }
   else if (D.set) {
@@ -518,21 +565,8 @@ try {
   const initialPage = PAGES.has(rawHash) ? rawHash : S.by.has(wish) ? 'explorer' : 'home';
   await select(S.by.has(wish) ? wish : 'IDR', { push: false });
   renderAll();
-  // the same globe behind the opening page, rising from the bottom edge
-  cover = createEditorialGlobe('cover-globe', {
-    scene: (w, h) => { const copy = document.querySelector('.cover__copy'), r = Math.min(Math.max(0.34 * w, 230), 0.62 * h); return { x: w / 2, y: copy.offsetTop + copy.offsetHeight + 28 + r, r }; }, // just below the button
-    glow: true, text: () => ({})
-  });
   S.still = { on: true, off: false }[store('wcm-still')] ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
-  cover.setCurrencies(S.sum.currencies); cover.pause(initialPage !== 'home' || S.still); cover.setAutoSpin(true); renderPause();
-  globe = createEditorialGlobe('globe', {
-    onSelectCurrency: (c) => select(c),
-    glow: { on: true, off: false }[store('wcm-glow')], onGlow: (on) => store('wcm-glow', on ? 'on' : 'off'),
-    tip: (c) => `<strong>${esc(currencyName(c.code))}</strong><br>${rate(c.spot)} ${L('per 1 USD', 'per 1 USD')}<br><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span> ${L('today', 'hari ini')}<br>${status(c)}`,
-    say: (c) => `${headline(c)}. ${status(c)}.`,
-    text: () => ({ label: L('World map. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The list of currencies below holds the same data.', 'Peta dunia. Tombol panah memutar, plus dan minus memperbesar atau memperkecil, Enter membuka negara di tengah. Daftar mata uang di bawah memuat data yang sama.'), zoomIn: L('Zoom in', 'Perbesar'), zoomOut: L('Zoom out', 'Perkecil'), glow: L('Moving light', 'Cahaya bergerak'), stronger: L('Stronger', 'Menguat'), normal: L('Normal', 'Biasa'), weaker: L('Weaker', 'Melemah'), fixed: L('Fixed or US dollar', 'Kurs tetap atau dolar AS'), failed: L('The map could not be loaded. The list below holds the same data.', 'Peta gagal dimuat. Daftar di bawah memuat data yang sama.') })
-  });
-  globe.setCurrencies(S.sum.currencies); globe.focusCurrency(S.code);
+  renderPause();
   fetchAuditLog().then((a) => { S.audit = a; if (S.sheetTab === 'details') renderSheet(); });
   fetchCvSummary().then((c) => { S.cv = c; renderMethod(); });
   showPage(initialPage, { push: false });

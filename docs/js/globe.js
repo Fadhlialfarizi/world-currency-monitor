@@ -166,29 +166,41 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vN; in vec3 vDir; flat in int vI; flat in vec3 vCol;
-uniform int mode; uniform ivec2 hot; uniform vec3 hi; uniform vec3 lo; uniform vec3 line; uniform vec3 ink; uniform sampler2D codes;
+uniform int mode; uniform ivec2 hot; uniform vec3 hi; uniform vec3 lo; uniform vec3 line; uniform vec3 ink; uniform vec3 rimCol; uniform float dark; uniform sampler2D codes;
 out vec4 o;
 float ruler(float v, float s, float w){ float g = abs(fract(v / s - .5) - .5) * s; return w > s * .5 ? 0. : 1. - smoothstep(0., w * 1.2, g); }
-bool lit(int k){ if (vI < 0 || k < 0) return false; return int(texelFetch(codes, ivec2(vI, 0), 0).r + .5) == k; }
+bool lit(int k){
+  if (vI < 0 || k < 0) return false;
+  vec2 c = texelFetch(codes, ivec2(vI, 0), 0).rg;
+  int idx = int(c.r * 255.0 + 0.5) + int(c.g * 255.0 + 0.5) * 256 - 1;
+  return idx == k;
+}
 void main(){
   if (mode == 2) { int k = vI + 1; o = vec4(float(k & 255) / 255., float(k >> 8) / 255., 0., 1.); return; }
   if (mode == 3) { bool h = lit(hot.x) || lit(hot.y); float a = h ? 1. : .6; o = vec4((h ? ink : line) * a, a); return; }
   vec3 n = normalize(vN);
   float light = max(dot(n, normalize(vec3(-.45, .6, .75))), 0.);
+  float rim = 1.0 - max(n.z, 0.0);
   if (mode == 0) {
-    vec3 c = mix(lo, hi, light);
+    vec3 c = mix(lo, hi, pow(light, 0.85));
+    float spec = pow(max(dot(n, normalize(vec3(-0.32, 0.48, 0.82))), 0.0), 22.0);
+    c += mix(0.05, 0.14, dark) * spec;
+    c *= (1.0 - 0.18 * pow(rim, 2.0));
     float lat = degrees(asin(clamp(vDir.y, -1., 1.))), lon = degrees(atan(vDir.x, vDir.z));
     float w = min(fwidth(lon), fwidth(degrees(atan(-vDir.x, -vDir.z)))); // atan jumps at longitude 180
     float g = max(ruler(lat, 30., fwidth(lat)), abs(lat) > 75. ? 0. : ruler(lon, 30., w));
-    o = vec4(mix(c, ink, g * .07), 1.); return;
+    c = mix(c, ink, g * 0.095);
+    c = mix(c, rimCol, pow(rim, 3.0) * (dark > 0.5 ? 0.42 : 0.24));
+    o = vec4(c, 1.); return;
   }
-  vec3 c = vCol * (.72 + .36 * light);
-  if (lit(hot.x)) c = mix(c, ink, .22);
+  vec3 c = vCol * (0.62 + 0.44 * light) * (1.0 - 0.16 * pow(rim, 2.2));
+  c = mix(c, rimCol, pow(rim, 3.6) * (dark > 0.5 ? 0.24 : 0.12));
+  if (lit(hot.x)) c = mix(c, ink, .24);
   o = vec4(c, 1.);
 }`;
 
 function createGl(canvas, mesh, items) {
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, failIfMajorPerformanceCaveat: false });
   if (!gl) return null;
   const shader = (type, src) => {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -196,32 +208,48 @@ function createGl(canvas, mesh, items) {
     return s;
   };
   const P = gl.createProgram();
-  gl.attachShader(P, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(P, shader(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
+  const vs = shader(gl.VERTEX_SHADER, VS), fs = shader(gl.FRAGMENT_SHADER, FS);
+  gl.attachShader(P, vs); gl.attachShader(P, fs); gl.linkProgram(P);
   if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
   gl.useProgram(P);
-  const U = Object.fromEntries(['rot', 'view', 'pick', 'data', 'codes', 'lift', 'mode', 'hot', 'hi', 'lo', 'line', 'ink'].map((k) => [k, gl.getUniformLocation(P, k)]));
-  const vao = {};
+  const U = Object.fromEntries(['rot', 'view', 'pick', 'data', 'codes', 'lift', 'mode', 'hot', 'hi', 'lo', 'line', 'ink', 'rimCol', 'dark'].map((k) => [k, gl.getUniformLocation(P, k)]));
+  const vao = {}, bufs = [];
   for (const k of ['sphere', 'land', 'line']) {
     vao[k] = gl.createVertexArray(); gl.bindVertexArray(vao[k]);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, mesh[k], gl.STATIC_DRAW);
+    const buf = gl.createBuffer(); bufs.push(buf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, mesh[k], gl.STATIC_DRAW);
     for (const [name, size, off] of [['pos', 3, 0], ['idx', 1, 12]]) {
       const l = gl.getAttribLocation(P, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 16, off);
     }
   }
-  const texture = (slot) => {
-    gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  const makeTex = (slot) => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
   };
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   // countries that share a currency light up together
   const codes = [...new Set(items.map((it) => it.code))];
   const codeOf = (code) => (code ? codes.indexOf(code) : -1);
-  texture(1); gl.uniform1i(U.codes, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, items.length, 1, 0, gl.RED, gl.FLOAT, new Float32Array(items.map((it) => codeOf(it.code))));
-  texture(0); gl.uniform1i(U.data, 0);
+  const codeBytes = new Uint8Array(2 * items.length);
+  items.forEach((it, i) => {
+    const enc = codeOf(it.code) + 1; // 0 = no code, 1+ = code index + 1
+    codeBytes[2 * i] = enc & 255;
+    codeBytes[2 * i + 1] = (enc >> 8) & 255;
+  });
+  const codesTex = makeTex(1); gl.uniform1i(U.codes, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, items.length, 1, 0, gl.RG, gl.UNSIGNED_BYTE, codeBytes);
+  const dataTex = makeTex(0); gl.uniform1i(U.data, 0);
+  const dataBytes = new Uint8Array(4 * items.length);
   // 1 x 1 target to read the country under the pointer
   const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  const rbs = [];
   for (const [fmt, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT]]) {
-    const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, fmt, 1, 1);
+    const rb = gl.createRenderbuffer(); rbs.push(rb);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, fmt, 1, 1);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, rb);
   }
   gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -229,9 +257,18 @@ function createGl(canvas, mesh, items) {
   const pass = (mode, part, prim) => { gl.uniform1i(U.mode, mode); gl.bindVertexArray(vao[part]); gl.drawArrays(prim, 0, mesh[part].length / 4); };
   const common = (v) => { gl.uniformMatrix3fv(U.rot, false, v.rot); gl.uniform3f(U.view, v.sx, v.sy, v.zoom); gl.uniform1f(U.lift, 0); gl.uniform2i(U.hot, codeOf(v.hover), codeOf(v.selected)); };
   return {
-    paint(values) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, items.length, 1, 0, gl.RGBA, gl.FLOAT, values); },
-    theme(t) { gl.uniform3fv(U.hi, t.seaHi); gl.uniform3fv(U.lo, t.seaLo); gl.uniform3fv(U.line, t.line); gl.uniform3fv(U.ink, t.ink); },
+    paint(values) {
+      for (let i = 0; i < dataBytes.length; i++) dataBytes[i] = Math.round(clamp(values[i], 0, 1) * 255);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dataTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, items.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, dataBytes);
+    },
+    theme(t) {
+      gl.uniform3fv(U.hi, t.seaHi); gl.uniform3fv(U.lo, t.seaLo); gl.uniform3fv(U.line, t.line); gl.uniform3fv(U.ink, t.ink);
+      gl.uniform3fv(U.rimCol, t.glowCool); gl.uniform1f(U.dark, t.dark ? 1 : 0);
+    },
     draw(v) {
+      if (!v) return;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(...(v.box ?? [0, 0, canvas.width, canvas.height]));
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       common(v); gl.uniform4f(U.pick, 0, 0, 1, 1);
@@ -239,33 +276,169 @@ function createGl(canvas, mesh, items) {
       gl.enable(gl.BLEND); gl.uniform1f(U.lift, 0.0012); pass(3, 'line', gl.LINES); gl.disable(gl.BLEND);
     },
     pick(v, x, y) {
+      if (!v || !v.w || !v.h) return null;
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, 1, 1); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       common(v); gl.uniform4f(U.pick, (x / v.w) * 2 - 1, 1 - (y / v.h) * 2, v.w, v.h);
       pass(2, 'sphere', gl.TRIANGLES); pass(2, 'land', gl.TRIANGLES);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       return items[px[0] + px[1] * 256 - 1]?.code ?? null;
+    },
+    destroy() {
+      gl.deleteTexture?.(dataTex); gl.deleteTexture?.(codesTex);
+      bufs.forEach((b) => gl.deleteBuffer?.(b));
+      Object.values(vao).forEach((v) => gl.deleteVertexArray?.(v));
+      rbs.forEach((r) => gl.deleteRenderbuffer?.(r));
+      gl.deleteFramebuffer?.(fbo);
+      gl.deleteShader?.(vs); gl.deleteShader?.(fs); gl.deleteProgram?.(P);
     }
   };
 }
 
-/** Without WebGL2: a flat map with the same colours, hover and selection. */
-function createFlat(host, items) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '-180 -84 360 144'); svg.setAttribute('class', 'globe-flat');
-  const ring = (raw) => {
-    const r = unwrap(raw), x = r.map((q) => q[0]);
-    const at = (d) => `M${r.map((q) => `${(q[0] + d).toFixed(2)} ${(-q[1]).toFixed(2)}`).join('L')}Z`;
-    return at(0) + (Math.max(...x) > 180 ? at(-360) : '') + (Math.min(...x) < -180 ? at(360) : '');
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Without WebGL2: a true 3D shaded orthographic/perspective sphere on Canvas 2D — never a flat 2D map. */
+function createSphere2D(canvas, items) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const Z_LIMB = 1 / CAM, R_LIMB = Math.sqrt(1 - Z_LIMB * Z_LIMB);
+  const LDIR = (() => { const l = Math.hypot(-0.45, 0.6, 0.75); return [-0.45 / l, 0.6 / l, 0.75 / l]; })();
+  const subdivide = (raw) => {
+    const r = unwrap(raw), out = [];
+    const pushSeg = (a, b) => {
+      if (span(a, b) > EDGE) { const h = mid(a, b); pushSeg(a, h); pushSeg(h, b); return; }
+      out.push(unit(a[0], a[1]));
+    };
+    for (let i = 0; i < r.length - 1; i++) pushSeg(r[i], r[i + 1]);
+    return { ring2d: r, pts3d: out };
   };
-  svg.innerHTML = items.map((it) => `<path data-code="${it.code ?? ''}" d="${it.polygons.flat().map(ring).join('')}"/>`).join('');
-  host.append(svg);
-  const paths = [...svg.children];
+  const pre = items.map((it) => {
+    const polys = it.polygons.map((rings) => {
+      const sub = rings.map(subdivide);
+      const outer = sub[0].ring2d;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [x, y] of outer) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+      let sx = 0, sy = 0, sz = 0;
+      for (const p of sub[0].pts3d) { sx += p[0]; sy += p[1]; sz += p[2]; }
+      const cl = Math.hypot(sx, sy, sz) || 1;
+      return { rings3d: sub.map((s) => s.pts3d), rings2d: sub.map((s) => s.ring2d), bbox: [minX, maxX, minY, maxY], center: [sx / cl, sy / cl, sz / cl] };
+    });
+    return { code: it.code, dot: Boolean(it.dot), polys };
+  });
+  const pickOrder = [...pre.filter((p) => p.dot), ...pre.filter((p) => !p.dot)];
+  const graticule = [];
+  for (let lat = -60; lat <= 60; lat += 30) graticule.push(Array.from({ length: 73 }, (_, i) => unit(i * 5 - 180, lat)));
+  for (let lon = -180; lon < 180; lon += 30) graticule.push(Array.from({ length: 31 }, (_, i) => unit(lon, i * 5 - 75)));
+  const colors = items.map(() => [0.5, 0.5, 0.5]);
   let t = null;
+  const project = (p, r, cx, cy, hw, hh, vsx, vsy, zoom) => {
+    const nx = r[0] * p[0] + r[3] * p[1] + r[6] * p[2];
+    const ny = r[1] * p[0] + r[4] * p[1] + r[7] * p[2];
+    const nz = r[2] * p[0] + r[5] * p[1] + r[8] * p[2];
+    let px = nx, py = ny, pz = nz;
+    if (pz < Z_LIMB) { const len = Math.hypot(px, py) || 1; px = (px / len) * R_LIMB; py = (py / len) * R_LIMB; pz = Z_LIMB; }
+    const w = CAM - pz;
+    return [cx + ((px * vsx * zoom) / w) * hw, cy - ((py * vsy * zoom) / w) * hh, nz];
+  };
+  const boxOf = (v) => {
+    const [bx, by, bw, bh] = v.box ?? [0, 0, canvas.width, canvas.height];
+    return { cx: bx + bw / 2, cy: canvas.height - (by + bh / 2), bw, bh, hw: bw / 2, hh: bh / 2 };
+  };
   return {
-    paint(values) { paths.forEach((p, i) => p.setAttribute('fill', toCss([...values.slice(4 * i, 4 * i + 3)]))); },
+    paint(values) { for (let i = 0; i < colors.length; i++) colors[i] = [values[4 * i], values[4 * i + 1], values[4 * i + 2]]; },
     theme(next) { t = next; },
-    draw(v) { paths.forEach((p) => { const on = p.dataset.code && (p.dataset.code === v.hover || p.dataset.code === v.selected); p.setAttribute('stroke', toCss(on ? t.ink : t.line)); p.setAttribute('stroke-width', on ? 0.9 : 0.2); }); },
-    pick(v, x, y) { const b = host.getBoundingClientRect(); return document.elementFromPoint(b.left + x, b.top + y)?.dataset?.code || null; }
+    draw(v) {
+      if (!v || !t || !canvas.width || !canvas.height) return;
+      const { cx, cy, hw, hh } = boxOf(v);
+      const R = Math.max(1, ((v.sx * v.zoom) / Math.sqrt(CAM * CAM - 1)) * hw);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+      const sea = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.32, R * 0.05, cx, cy, R);
+      sea.addColorStop(0, toCss(t.seaHi)); sea.addColorStop(1, toCss(t.seaLo));
+      ctx.fillStyle = sea; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.strokeStyle = toCss(t.ink); ctx.globalAlpha = 0.09; ctx.lineWidth = Math.max(1, R * 0.003);
+      for (const line of graticule) {
+        let down = false; ctx.beginPath();
+        for (const p of line) {
+          const [sx, sy, nz] = project(p, v.rot, cx, cy, hw, hh, v.sx, v.sy, v.zoom);
+          if (nz >= Z_LIMB) { if (!down) { ctx.moveTo(sx, sy); down = true; } else ctx.lineTo(sx, sy); }
+          else down = false;
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const r = v.rot;
+      pre.forEach((it, idx) => {
+        const hot = it.code && (it.code === v.hover || it.code === v.selected);
+        const isHover = it.code && it.code === v.hover;
+        for (const poly of it.polys) {
+          let front = false;
+          ctx.beginPath();
+          for (const ring of poly.rings3d) {
+            for (let j = 0; j < ring.length; j++) {
+              const [sx, sy, nz] = project(ring[j], r, cx, cy, hw, hh, v.sx, v.sy, v.zoom);
+              if (nz >= Z_LIMB) front = true;
+              if (j === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+          }
+          if (!front) continue;
+          const c = poly.center;
+          const cn = [r[0] * c[0] + r[3] * c[1] + r[6] * c[2], r[1] * c[0] + r[4] * c[1] + r[7] * c[2], r[2] * c[0] + r[5] * c[1] + r[8] * c[2]];
+          const light = Math.max(0, cn[0] * LDIR[0] + cn[1] * LDIR[1] + cn[2] * LDIR[2]);
+          const base = colors[idx].map((ch) => clamp(ch * (0.68 + 0.34 * light), 0, 1));
+          ctx.fillStyle = toCss(isHover ? mix(base, t.ink, 0.24) : base);
+          ctx.fill('evenodd');
+          ctx.strokeStyle = toCss(hot ? t.ink : t.line);
+          ctx.lineWidth = hot ? Math.max(1.5, R * 0.008) : Math.max(0.7, R * 0.003);
+          ctx.stroke();
+        }
+      });
+      const rim = ctx.createRadialGradient(cx, cy, R * 0.78, cx, cy, R);
+      rim.addColorStop(0, 'rgba(0,0,0,0)');
+      const [rr, rg, rb] = t.glowCool.map((x) => Math.round(x * 255));
+      rim.addColorStop(1, `rgba(${rr},${rg},${rb},${t.dark ? 0.38 : 0.22})`);
+      ctx.fillStyle = rim; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.restore();
+    },
+    pick(v, x, y) {
+      if (!v || !v.w || !v.h || !canvas.width || !canvas.height) return null;
+      const ratio = canvas.width / v.w;
+      const { cx, cy, hw, hh } = boxOf(v);
+      const ndcX = (x * ratio - cx) / hw, ndcY = -(y * ratio - cy) / hh;
+      const dx = ndcX / (v.sx * v.zoom), dy = ndcY / (v.sy * v.zoom);
+      const a = dx * dx + dy * dy + 1, b = -2 * CAM, c = CAM * CAM - 1, disc = b * b - 4 * a * c;
+      if (disc < 0) return null;
+      const hitT = (-b - Math.sqrt(disc)) / (2 * a);
+      const nx = hitT * dx, ny = hitT * dy, nz = CAM - hitT;
+      const r = v.rot;
+      const ux = r[0] * nx + r[1] * ny + r[2] * nz;
+      const uy = r[3] * nx + r[4] * ny + r[5] * nz;
+      const uz = r[6] * nx + r[7] * ny + r[8] * nz;
+      const lon = Math.atan2(ux, uz) / RAD, lat = Math.asin(clamp(uy, -1, 1)) / RAD;
+      for (const it of pickOrder) {
+        if (!it.code) continue;
+        for (const poly of it.polys) {
+          const [minX, maxX, minY, maxY] = poly.bbox;
+          if (lat < minY || lat > maxY) continue;
+          for (const dLon of [0, 360, -360]) {
+            const l = lon + dLon;
+            if (l < minX || l > maxX) continue;
+            let inside = pointInRing(l, lat, poly.rings2d[0]);
+            for (let k = 1; inside && k < poly.rings2d.length; k++) if (pointInRing(l, lat, poly.rings2d[k])) inside = false;
+            if (inside) return it.code;
+          }
+        }
+      }
+      return null;
+    }
   };
 }
 
@@ -287,7 +460,7 @@ export function createEditorialGlobe(containerId, options = {}) {
   if (scene) { host.classList.add('globe3d--scene'); host.inert = true; host.setAttribute('aria-hidden', 'true'); }
   else { host.tabIndex = 0; host.setAttribute('role', 'application'); }
   const make = (tag, cls, html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; host.append(e); return e; };
-  const canvas = make('canvas', 'globe3d__canvas');
+  let canvas = make('canvas', 'globe3d__canvas');
   const light = make('canvas', 'globe3d__glow'); light.setAttribute('aria-hidden', 'true');
   const live = make('span', 'sr-only'); live.setAttribute('aria-live', 'polite');
   const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77">−</button><button type="button" class="globe-zoom-btn" data-glow hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 1.5c.7 6.6 3.2 9.4 10.5 10.5C15.2 13.1 12.7 15.9 12 22.5 11.3 15.9 8.8 13.1 1.5 12 8.8 10.9 11.3 8.1 12 1.5Z"/></svg></button>');
@@ -295,7 +468,7 @@ export function createEditorialGlobe(containerId, options = {}) {
   const tip = make('div', 'globe-tooltip'); tip.setAttribute('aria-hidden', 'true');
 
   const s = { items: [], byCode: new Map(), selected: null, hover: null, mode: 'total', filter: 'all', lon: 112, lat: 4, zoom: 1, W: 0, H: 0 };
-  let draw = null, now = null, from = null, to = null, morph = 0, turn = null, spin = null, queued = false, seen = true, dead = false;
+  let draw = null, now = null, from = null, to = null, morph = 0, turn = null, spin = null, queued = false, seen = true, dead = false, lostTimer = null;
   let still = false, auto = false, rest = 0, tick = 0; // slow rotation, off until a caller turns it on; it waits after every interaction
   const off = new AbortController(), on = { signal: off.signal };
 
@@ -305,7 +478,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     const { x, y, r } = scene(s.W, s.H), d = 2 * r / FIT * 1.6;
     return { w: d, h: d, zoom: 1 / 1.6, box: [x - d / 2, s.H - y - d / 2, d, d].map((n) => Math.round(n * ratio)) };
   };
-  const view = (ratio = canvas.width / s.W) => {
+  const view = (ratio = s.W ? canvas.width / s.W : 1) => {
+    if (!s.W || !s.H) return null;
     const a = -s.lon * RAD, b = s.lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
     const k = FIT * Math.sqrt(CAM * CAM - 1), m = Math.min(s.W, s.H);
     return { rot: [ca, sb * sa, -cb * sa, 0, cb, sb, sa, -sb * ca, cb * ca], sx: scene ? k : (k * m) / s.W, sy: scene ? k : (k * m) / s.H, zoom: s.zoom, w: s.W, h: s.H, hover: s.hover, selected: s.selected, ...frameOf(ratio) };
@@ -316,7 +490,11 @@ export function createEditorialGlobe(containerId, options = {}) {
   function glowFrame(t) {
     glowQueued = false;
     if (!glow || !glowOn || still || dead) return;
-    if (queued || t - glowLast > 30) { glowLast = t; if (s.W && s.H) glow.draw(view(light.width / s.W), t / 1000); }
+    if (queued || t - glowLast > 30) {
+      glowLast = t;
+      const v = s.W && s.H ? view(light.width / s.W) : null;
+      if (v) glow.draw(v, t / 1000);
+    }
     shine();
   }
   function setGlow(flag) {
@@ -329,6 +507,7 @@ export function createEditorialGlobe(containerId, options = {}) {
 
   function frame(t) {
     queued = false;
+    if (!draw || dead) return;
     let busy = false;
     if (morph) {
       const k = Math.min(1, (t - morph) / 600), e = 1 - (1 - k) ** 3;
@@ -350,7 +529,12 @@ export function createEditorialGlobe(containerId, options = {}) {
       busy = true;
     }
     tick = t;
-    if (s.W && s.H) { draw.draw(view()); if (still && glowOn) glow?.draw(view(light.width / s.W), (glowLast || 4e4) / 1000); }
+    const v = view();
+    if (v) {
+      draw.draw(v);
+      const gv = still && glowOn && glow ? view(light.width / s.W) : null;
+      if (gv) glow.draw(gv, (glowLast || 4e4) / 1000);
+    }
     if (busy) queue();
   }
 
@@ -379,10 +563,18 @@ export function createEditorialGlobe(containerId, options = {}) {
 
   function resize() {
     const w = host.clientWidth, h = host.clientHeight, dpr = Math.min(scene ? 1.5 : 2, devicePixelRatio || 1);
-    if (!w || !h || (w === s.W && h === s.H && canvas.width === Math.round(w * dpr))) return;
-    s.W = w; s.H = h; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    const soft = Math.min(1.5, dpr); light.width = Math.round(w * soft); light.height = Math.round(h * soft); // soft light needs fewer pixels
+    if (!w || !h) return;
+    const rect = host.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < (globalThis.innerHeight || 1e9)) {
+      seen = true;
+    }
+    const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+    if (w !== s.W || h !== s.H || canvas.width !== tw || canvas.height !== th) {
+      s.W = w; s.H = h; canvas.width = tw; canvas.height = th;
+      const soft = Math.min(1.5, dpr); light.width = Math.round(w * soft); light.height = Math.round(h * soft); // soft light needs fewer pixels
+    }
     queue();
+    shine();
   }
 
   function setHover(code, p) {
@@ -409,13 +601,21 @@ export function createEditorialGlobe(containerId, options = {}) {
   host.addEventListener('pointermove', (e) => {
     if (!draw) return;
     const p = xy(e), was = ptr.get(e.pointerId);
-    if (!was) { if (e.pointerType !== 'touch' && !e.target.closest('button')) setHover(draw.pick(view(), ...p), p); return; }
+    if (!was) {
+      if (e.pointerType !== 'touch' && !e.target.closest('button')) {
+        const v = view();
+        if (v) setHover(draw.pick(v, ...p), p);
+      }
+      return;
+    }
     const dx = p[0] - was[0], dy = p[1] - was[1], before = gap();
     moved += Math.abs(dx) + Math.abs(dy);
     if (moved < 5) return;
     if (s.hover) setHover(null);
     ptr.set(e.pointerId, p);
-    const k = 60 / ((FIT * Math.min(s.W, s.H)) / 2 * s.zoom) / ptr.size;
+    const minDim = Math.min(s.W, s.H);
+    if (!minDim) return;
+    const k = 60 / ((FIT * minDim) / 2 * s.zoom) / ptr.size;
     move(-dx * k, dy * k);
     if (before) s.zoom = clamp((s.zoom * gap()) / before, ...ZOOM);
     const dt = Math.max(1, e.timeStamp - last.t);
@@ -424,8 +624,8 @@ export function createEditorialGlobe(containerId, options = {}) {
   }, on);
   const release = (e) => {
     rest = performance.now() + 3200;
-    if (!ptr.delete(e.pointerId) || ptr.size || e.type === 'pointercancel') return;
-    if (moved < 5) choose(draw.pick(view(), ...xy(e)));
+    if (!ptr.delete(e.pointerId) || ptr.size || e.type === 'pointercancel' || !draw) return;
+    if (moved < 5) { const v = view(); if (v) choose(draw.pick(v, ...xy(e))); }
     else if (e.timeStamp - last.t < 60 && !reduced()) { spin = { x: last.x, y: last.y, t: performance.now() }; queue(); }
   };
   host.addEventListener('pointerup', release, on);
@@ -436,31 +636,63 @@ export function createEditorialGlobe(containerId, options = {}) {
   zoomBox.addEventListener('click', (e) => { const f = Number(e.target.closest('[data-zoom]')?.dataset.zoom); if (f) zoomBy(f); else if (e.target.closest('[data-glow]')) { setGlow(!glowOn); options.onGlow?.(glowOn); } });
   host.addEventListener('keydown', (e) => {
     if (e.target !== host || e.altKey || e.ctrlKey || e.metaKey || !draw) return;
+    const v = view();
+    if (!v) return;
     const step = 10 / s.zoom, m = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
     if (m) { spin = turn = null; move(...m); } else if (e.key === '+' || e.key === '=') zoomBy(1.3);
     else if (e.key === '-') zoomBy(0.77);
-    else if (e.key === 'Enter') choose(draw.pick(view(), s.W / 2, s.H / 2));
+    else if (e.key === 'Enter') choose(draw.pick(v, s.W / 2, s.H / 2));
     else return;
     e.preventDefault();
-    if (m) { s.hover = draw.pick(view(), s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? options.say(c) : ''; }
+    if (m) { const next = view(); if (next) { s.hover = draw.pick(next, s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? options.say(c) : ''; } }
     queue();
   }, on);
   host.addEventListener('blur', () => setHover(null), on);
 
+  const fallback2d = (items, replaceCanvas = false) => {
+    light.remove(); glow = null; zoomBox.children[2].hidden = true;
+    if (replaceCanvas) {
+      const next = document.createElement('canvas');
+      next.className = 'globe3d__canvas';
+      next.width = canvas.width; next.height = canvas.height;
+      canvas.replaceWith(next);
+      canvas = next;
+    }
+    draw = createSphere2D(canvas, items);
+  };
+  const onLost = (e) => {
+    if (e.target !== canvas) return;
+    e.preventDefault(); draw = null;
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(() => {
+      if (dead || draw || !s.items.length) return;
+      fallback2d(s.items, true);
+      now = null; repaint(true);
+    }, 450);
+  };
+  const onRestored = (e) => {
+    if (e.target !== canvas) return;
+    clearTimeout(lostTimer);
+    if (!dead) loadItems().then(start);
+  };
+  const bindCanvas = () => {
+    canvas.addEventListener('webglcontextlost', onLost, on);
+    canvas.addEventListener('webglcontextrestored', onRestored, on);
+  };
   const start = ({ items, mesh }) => {
     if (dead) return;
+    clearTimeout(lostTimer);
     s.items = items;
     try { draw = createGl(canvas, mesh, items); } catch (e) { console.warn('WebGL2 not used:', e.message); }
-    if (!draw) { canvas.remove(); light.remove(); draw = createFlat(host, items); }
+    if (!draw) fallback2d(items, false);
     else {
       try { glow = createGlow(light, CAM); } catch (e) { console.warn('Globe light not used:', e.message); }
       zoomBox.children[2].hidden = !glow; setGlow(glowOn);
     }
-    now = null; repaint();
+    now = null; resize(); repaint();
   };
+  bindCanvas();
   light.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glow = null; zoomBox.children[2].hidden = true; }, on);
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); draw = null; }, on);
-  canvas.addEventListener('webglcontextrestored', () => loadItems().then(start), on);
   const ro = new ResizeObserver(resize); ro.observe(host);
   const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) { queue(); shine(); } }, { rootMargin: '-64px 0px 0px' }); io.observe(host); // the page header covers the first 64px
   resize();
@@ -491,6 +723,6 @@ export function createEditorialGlobe(containerId, options = {}) {
     getAutoSpin() { return auto; },
     pause(flag) { still = Boolean(flag); tick = performance.now(); queue(); shine(); },
     setGlow, getGlow() { return Boolean(glow && glowOn); },
-    destroy() { dead = true; auto = false; off.abort(); ro.disconnect(); io.disconnect(); host.replaceChildren(); }
+    destroy() { dead = true; auto = false; clearTimeout(lostTimer); draw?.destroy?.(); draw = null; off.abort(); ro.disconnect(); io.disconnect(); host.replaceChildren(); }
   };
 }

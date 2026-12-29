@@ -149,7 +149,7 @@ main > section.page.is-active { display: flex; flex-direction: column; }
 /* Globe controls */
 .globe3d { position: relative; touch-action: none; cursor: grab; }
 .globe3d:active { cursor: grabbing; }
-.globe3d__canvas, .globe-flat { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.globe3d__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .globe3d__glow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .globe3d__legend { position: absolute; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-size: 0.82rem; color: var(--mute); pointer-events: none; }
 .globe3d__legend span { display: inline-flex; align-items: center; gap: 6px; }
