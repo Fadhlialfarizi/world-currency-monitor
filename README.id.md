@@ -18,6 +18,8 @@ Angka dari data sampai 25 Desember 2026.
 
 ## Cara membaca halaman
 
+Situs ini dibuka dengan landing page. **Buka dashboard** membawa ke empat halaman: **Ringkasan**, **Jelajah**, **Bandingkan**, dan **Metodologi**. Di komputer, tiap halaman pas satu layar. Mata uang di **Jelajah** punya empat tab: **Hari ini**, **Control chart**, **Ramalan**, dan **Rincian**.
+
 Label di bawah ini adalah label bahasa Indonesia. Tekan **EN** untuk bahasa Inggris.
 
 | Di halaman | Artinya |
@@ -28,8 +30,8 @@ Label di bawah ini adalah label bahasa Indonesia. Tekan **EN** untuk bahasa Ingg
 | **Apakah hari ini tidak biasa?** | Garis tebal adalah hari ini, bidang berwarna adalah rentang normal, titik-titik adalah 20 hari bursa sebelumnya. |
 | **Karena dolar, atau karena negaranya?** | Membagi gerakan hari ini menjadi bagian yang sama dengan mata uang lain dan sisanya. |
 | **Control chart** | Satu titik per hari. Titik di luar garis putus-putus adalah sinyal. **CUSUM** dan **EWMA** menemukan pergeseran pelan. |
-| **30 hari bursa ke depan** | Rentang yang mungkin menurut model yang dipilih. Semua model tetap ada di menu **Model**. |
-| **Cara model volatilitas dibobot** | Bobot tiap model volatilitas dan nilai tiap cara pembobotan. |
+| **Ramalan** | Rentang yang mungkin menurut model yang dipilih. Semua model tetap ada di menu **Model**. |
+| **Rincian**, lalu **Volatilitas** | Bobot tiap model volatilitas dan nilai tiap cara pembobotan. |
 
 ## Metode
 

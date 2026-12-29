@@ -1,4 +1,4 @@
-/** SVG charts drawn to the width of their box, with a crosshair for mouse, touch and arrow keys. */
+/** SVG charts drawn to the size of their box, with a crosshair for mouse, touch and arrow keys. */
 const line = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
 const area = (top, low) => `${line(top)}${line([...low].reverse()).replace('M', 'L')}Z`;
 
@@ -19,7 +19,7 @@ function plot(host, { n, domain, dates, height = 300, right = 14, label, fmt, fm
   const paint = () => {
     const w = host.clientWidth;
     if (!w) return;
-    const h = height, top = 12, bottom = 26, tk = ticks ?? niceTicks(...domain);
+    const h = Math.max(110, host.clientHeight || height), top = 12, bottom = 26, tk = ticks ?? niceTicks(...domain);
     const left = 12 + 7.4 * Math.max(...tk.map((v) => fmt(v).length));
     const x = (i) => left + (i / Math.max(1, n - 1)) * (w - left - right);
     const y = (v) => top + ((domain[1] - v) / (domain[1] - domain[0])) * (h - top - bottom);
@@ -44,8 +44,8 @@ function plot(host, { n, domain, dates, height = 300, right = 14, label, fmt, fm
     svg.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at + d); } };
   };
   observers.get(host)?.disconnect();
-  let last = 0;
-  const ro = new ResizeObserver(() => { if (host.clientWidth !== last) { last = host.clientWidth; paint(); } });
+  let last = '';
+  const ro = new ResizeObserver(() => { const size = `${host.clientWidth} ${host.clientHeight}`; if (size !== last) { last = size; paint(); } });
   observers.set(host, ro); ro.observe(host);
 }
 
