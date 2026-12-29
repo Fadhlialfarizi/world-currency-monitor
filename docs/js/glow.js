@@ -1,53 +1,57 @@
 /**
- * Light around the globe: comet trails and four-pointed glints. Decoration only, it shows no data,
- * so it stays away from the pink and lavender that mean weaker and stronger.
- * Every position follows from a seed and the time inside the shader, on a canvas of its own,
- * so the map is not redrawn and no particle is moved in JavaScript.
+ * Soft pinpoint aura particles around the globe: calm corona rim embers and
+ * gently radiating outer dust, matching the restrained feel of rupiah-sdr-observatory.
+ * Decoration only — stays behind/outside the sphere so continents remain crisp and unobstructed.
+ * Every position follows from a seed and time inside the shader, on a canvas of its own.
  */
-const TRAILS = 60, STEPS = 32, GLINTS = 64;
+const CORONA = 18, AURA = 48;
 
 const VS = `#version 300 es
 in vec2 at; in vec4 seed; in vec4 more;
 uniform mat3 rot; uniform vec3 view; uniform vec2 size; uniform float time; uniform highp float cam; uniform highp int kind;
 out vec2 vQ; out vec3 vP; out float vA; out float vHue;
 vec4 project(vec3 p){ return vec4(p.xy * view.xy * view.z, 0., cam - p.z); }
-// Orbits lean at most about 40 degrees, all in one direction, so the trails read as one current
-vec3 orbit(float a){
-  float lean = .7 * sqrt(seed.x), turn = seed.y * 6.28318;
-  vec3 n = vec3(sin(lean) * cos(turn), cos(lean), sin(lean) * sin(turn)), u = normalize(cross(n, vec3(0, 0, 1))), v = cross(n, u);
-  float h = (more.y * 2. - 1.) * .78, r = 1.05 + .3 * more.z * more.z + .02 * sin(a * 3. + seed.x * 9.);
-  return rot * (((u * cos(a) + v * sin(a)) * sqrt(1. - h * h) + n * (h + .04 * sin(a * 2. + seed.y * 9.))) * r);
-}
 void main(){
-  vHue = more.w; vQ = at;
-  float life, fade;
-  if (kind != 1) {
-    life = fract(time / mix(10., 19., seed.z) + seed.w);
-    fade = smoothstep(0., .2, life) * (1. - smoothstep(.7, 1., life)) * mix(.5, 1., more.x);
-  }
-  float head = seed.w * 40. - time * mix(.09, .2, more.x), len = mix(.5, 1.25, seed.z);
-  if (kind == 0) { // the trail: a ribbon that is widest just behind the head
-    vec3 p = orbit(head + at.x * len);
-    vec4 c = project(p), d = project(orbit(head + (at.x + .02) * len));
-    vec2 along = (c.xy / c.w - d.xy / d.w) * size, side = normalize(vec2(-along.y, along.x) + 1e-5);
-    float wide = 8. * (1. - .8 * at.x) * mix(.7, 1.2, more.x);
-    c.xy += side * at.y * wide / size * 2. * c.w;
-    gl_Position = c; vP = p; vA = at.x > 0. ? pow(1. - at.x, 1.8) * fade : 0.;
+  vHue = more.w;
+  vQ = at;
+  float zLimb = 1.0 / cam;
+  float rLimb = sqrt(max(0.0, 1.0 - zLimb * zLimb));
+  float dir = seed.x < 0.5 ? 1.0 : -1.0;
+  float ang, dist, s;
+
+  if (kind == 0) {
+    // Tight corona embers orbiting slowly right outside the globe rim
+    ang = seed.y * 6.2831853 + time * dir * mix(0.045, 0.105, seed.z);
+    float pulse = 0.5 + 0.5 * sin(time * mix(0.9, 2.0, more.x) + seed.w * 6.2831853);
+    dist = rLimb * (mix(1.03, 1.15, more.y) + (pulse - 0.5) * 0.025);
+    s = mix(5.0, 9.5, more.z);
+    vA = mix(0.28, 0.68, pulse) * mix(0.75, 1.0, more.x);
   } else {
-    vec3 p; float s, a = 0.;
-    if (kind == 2) { p = orbit(head + .012); s = mix(13., 24., more.x); vA = fade; } // light at the head
-    else { // a glint that flares up, turns slowly and goes out
-      float z = seed.x * 2. - 1., t = seed.y * 6.28318, w = sqrt(1. - z * z);
-      life = fract(time / mix(4., 9., seed.z) + seed.w); vA = pow(max(0., sin(life * 3.14159)), 5.);
-      p = rot * (vec3(w * cos(t), z, w * sin(t)) * (1.05 + .5 * more.z));
-      a = .3 * sin(seed.w * 20. + time * .1); s = mix(10., 28., more.y * more.y) * (.6 + .4 * vA);
-    }
-    vec4 c = project(p); c.xy += mat2(cos(a), sin(a), -sin(a), cos(a)) * at * s / size * 2. * c.w;
-    gl_Position = c; vP = p;
+    // Soft pinpoint dust radiating outward and fading smoothly with golden-angle respawn
+    float rate = mix(0.09, 0.19, seed.z);
+    float phase = time * rate + seed.w;
+    float life = fract(phase);
+    float cycle = floor(phase);
+    float swirl = dir * mix(0.05, 0.16, more.x);
+    ang = seed.y * 6.2831853 + cycle * 2.3999632 + swirl * life;
+    float easeOut = 1.0 - pow(1.0 - life, 1.55);
+    dist = rLimb * (0.99 + easeOut * mix(0.16, 0.44, more.y));
+    float fade = sin(life * 3.14159265);
+    vA = fade * sqrt(max(fade, 0.0)) * mix(0.42, 0.78, more.z);
+    s = mix(4.5, 9.5, seed.x) * (0.65 + (1.0 - life) * 0.42);
   }
-  // nothing is cut off at the frame, and the legend at the bottom stays clear
-  vec2 n = gl_Position.xy / gl_Position.w; float low = (n.y + 1.) * .5 * size.y;
-  vA *= (1. - smoothstep(.86, .98, max(abs(n.x), n.y))) * smoothstep(34., 74., low);
+
+  vec2 par = (rot * vec3(0.0, 0.0, 1.0)).xy * 0.006;
+  vec3 p = vec3(cos(ang) * dist + par.x, sin(ang) * dist + par.y, zLimb);
+  vec4 c = project(p);
+  c.xy += at * s / size * 2.0 * c.w;
+  gl_Position = c;
+  vP = p;
+
+  // Fade softly before canvas edges and above the bottom legend
+  vec2 n = c.xy / c.w;
+  float low = (n.y + 1.0) * 0.5 * size.y;
+  vA *= (1.0 - smoothstep(0.84, 0.97, max(abs(n.x), abs(n.y)))) * smoothstep(26.0, 58.0, low);
 }`;
 const FS = `#version 300 es
 precision highp float;
@@ -55,28 +59,26 @@ in vec2 vQ; in vec3 vP; in float vA; in float vHue;
 uniform highp int kind; uniform highp float cam; uniform vec3 cool; uniform vec3 warm; uniform float add;
 out vec4 o;
 void main(){
-  // the globe hides what is behind it; in front of the map the light is faint, so the map stays readable
+  // Keep continents clean: discard anything occluded by the globe sphere
   vec3 d = vec3(vP.xy, vP.z - cam); float l = length(d); d /= l;
-  float b = cam * d.z, q = b * b - cam * cam + 1.; // q > 0: the line of sight meets the globe
-  float over = smoothstep(-.06, .1, q);
-  if (q > 0. && -b < l) discard;
-  float x = abs(vQ.x), y = abs(vQ.y), core, halo;
-  if (kind == 0) {
-    float edge = 1. - smoothstep(.7, 1., y);
-    core = exp(-y * y * 38.) * edge; halo = exp(-y * y * 4.5) * .4 * edge;
-  } else if (kind == 2) {
-    float r = length(vQ), edge = 1. - smoothstep(.6, 1., r);
-    core = exp(-r * r * 70.) * edge; halo = exp(-r * r * 7.) * .5 * edge;
-  } else {
-    float r = length(vQ);
-    core = exp(-r * r * 90.) + (exp(-y * 26.) * exp(-x * 4.5) + exp(-x * 26.) * exp(-y * 4.5)) * .8;
-    halo = exp(-r * r * 9.) * .22;
-    float edge = 1. - smoothstep(.7, 1., max(x, y)); core *= edge; halo *= edge;
-  }
-  vec3 tint = mix(cool, warm, vHue);
-  float a = clamp((core + halo) * vA * mix(1., .3, over), 0., 1.);
-  vec3 c = mix(tint, vec3(1.), add * clamp(core - .25, 0., 1.) * .85); // white-hot centre on the dark theme
-  o = vec4(c * a, a * (1. - add * .9));
+  float b = cam * d.z, q = b * b - cam * cam + 1.0;
+  if (q > 0.0 && -b < l) discard;
+
+  float r = length(vQ);
+  if (r >= 1.0) discard;
+
+  float edge = 1.0 - smoothstep(0.62, 1.0, r);
+  float core = exp(-r * r * 34.0);
+  float halo = exp(-r * r * 6.5) * 0.38;
+  float shape = (core + halo) * edge;
+
+  vec3 darkTint = mix(mix(vec3(0.95, 0.94, 0.99), cool, 0.55), warm, smoothstep(0.65, 1.0, vHue) * 0.75);
+  vec3 lightTint = mix(cool, warm, smoothstep(0.55, 1.0, vHue) * 0.65);
+  vec3 tint = mix(lightTint, darkTint, add);
+  vec3 c = mix(tint, vec3(1.0), add * smoothstep(0.35, 1.0, core) * 0.75);
+
+  float a = clamp(shape * vA * mix(0.68, 0.92, add), 0.0, 1.0);
+  o = vec4(c * a, a * (1.0 - add * 0.75));
 }`;
 
 /** Same picture on every visit: a small seeded generator instead of Math.random. */
@@ -110,8 +112,8 @@ export function createGlow(canvas, cam) {
     fill(seeds(count, start)); attr('seed', 4, 32, 0, 1); attr('more', 4, 32, 16, 1);
     return { vao, points: corners.length / 2, count };
   };
-  const ribbon = Array.from({ length: STEPS + 1 }, (_, i) => [(i / STEPS) ** 2, -1, (i / STEPS) ** 2, 1]).flat(); // shorter steps near the head
-  const parts = [part(ribbon, TRAILS, 7), part([-1, -1, 1, -1, -1, 1, 1, 1], GLINTS, 99), part([-1, -1, 1, -1, -1, 1, 1, 1], TRAILS, 7)];
+  const quad = [-1, -1, 1, -1, -1, 1, 1, 1];
+  const parts = [part(quad, CORONA, 17), part(quad, AURA, 73)];
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(U.cam, cam);
   return {
     /** On a dark page the light adds up; on a light page it is drawn as ink. */

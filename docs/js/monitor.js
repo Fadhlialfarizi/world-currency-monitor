@@ -6,7 +6,7 @@ import {
   CURRENCY_GEO, BASE_CURRENCIES, fetchSummary, fetchCurrencyDetail, fetchAuditLog, fetchGlobalFactors, fetchCvSummary,
   convertDetailToBase, invertDetailQuote, weakening, loadWatchlist, saveWatchlist
 } from './data.js?v=13';
-import { createEditorialGlobe } from './globe.js?v=34';
+import { createEditorialGlobe } from './globe.js?v=35';
 import { controlPlot, rangePlot, comparePlot, HUES } from './plots.js?v=1';
 
 const $ = (id) => document.getElementById(id);
