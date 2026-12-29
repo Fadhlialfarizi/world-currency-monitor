@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-page="home">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -14,19 +14,20 @@
   <meta name="theme-color" content="#07070d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link rel="preload" href="fonts/inter-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/monitor.css?v=2" />
+  <link rel="stylesheet" href="css/monitor.css?v=3" />
   <script>
-    // before first paint, so the page never flashes the wrong theme
+    // before first paint, so neither the wrong page nor the wrong theme flashes
+    { const h = location.hash.slice(1); document.documentElement.dataset.page = /^(overview|explorer|compare|method)$/.test(h) ? h : /^[a-z]{3}$/i.test(h) ? 'explorer' : 'home'; }
     try { if (localStorage.getItem('wcm-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* storage blocked: dark theme */ }
   </script>
 </head>
 <body>
-  <a class="skip" href="#sheet" data-t="skip"></a>
+  <a class="skip" href="#content" data-t="skip"></a>
   <header class="top">
     <div class="top__in">
       <a class="brand" href="#home" aria-label="World Currency Monitor"><svg viewBox="0 0 25 28" aria-hidden="true"><path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/><path d="M17 11.4h6.1L5.9 26.6H-.2Z"/></svg><span>World Currency Monitor</span></a>
       <nav class="pages" id="pages">
-        <a href="#home" data-t="home" aria-current="true"></a><a href="#overview" data-t="overview"></a><a href="#explorer" data-t="explorer"></a><a href="#compare" data-t="compare"></a><a href="#method" data-t="method"></a>
+        <a href="#home" data-t="home"></a><a href="#overview" data-t="overview"></a><a href="#explorer" data-t="explorer"></a><a href="#compare" data-t="compare"></a><a href="#method" data-t="method"></a>
       </nav>
       <div class="top__tools">
         <div class="seg" role="group" id="lang"><button type="button" data-lang="id">ID</button><button type="button" data-lang="en">EN</button></div>
@@ -35,7 +36,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="content" tabindex="-1">
     <section id="home" class="cover">
       <div id="cover-globe"></div>
       <div class="cover__copy">
@@ -47,13 +48,14 @@
       <div class="cover__foot"><div class="cover__stats" id="cover-stats"></div><button type="button" class="btn" id="cover-pause" hidden></button></div>
     </section>
 
-    <section id="overview">
-      <div class="overview">
-        <div class="lead">
-          <div class="lead__head"><h2 class="title" data-t="title"></h2><p data-t="intro"></p></div>
-          <div class="card" id="day"><p class="mute" data-t="loading"></p></div>
-          <div class="card movers" id="movers"></div>
-        </div>
+    <section id="overview" class="overview">
+      <div class="lead">
+        <div class="lead__head"><h2 class="title" data-t="title"></h2><p data-t="intro"></p></div>
+        <div class="card" id="day"><p class="mute" data-t="loading"></p></div>
+        <div class="card movers" id="movers"></div>
+      </div>
+      <div class="side">
+        <div class="kpis" id="kpis"></div>
         <div class="card world" role="region" aria-labelledby="world-h">
           <h2 id="world-h" class="sr-only" data-t="map"></h2>
           <div class="world__head"><p id="picked"></p><div class="seg" role="group" id="map-mode" hidden><button type="button" data-mode="total" data-t="whole" aria-pressed="true"></button><button type="button" data-mode="country" data-t="countryPart" aria-pressed="false"></button></div></div>
@@ -61,19 +63,17 @@
           <div class="world__foot" id="map-filter"></div>
         </div>
       </div>
-      <div class="kpis" id="kpis"></div>
     </section>
 
-    <section id="explorer" class="band explorer">
+    <section id="explorer" class="explorer">
       <div class="card list" id="all"></div>
       <article id="sheet" class="card sheet" tabindex="-1"><p class="wait" data-t="loading"></p></article>
     </section>
-    <section id="compare" class="band card"></section>
-    <section id="method" class="band"></section>
+    <section id="compare" class="card compare"></section>
+    <section id="method" class="method"><div id="how"></div><footer class="foot" id="foot"></footer></section>
   </main>
 
-  <footer class="foot" id="foot"></footer>
   <noscript><p class="wait">This page needs JavaScript to draw the charts.</p></noscript>
-  <script type="module" src="js/monitor.js?v=2"></script>
+  <script type="module" src="js/monitor.js?v=3"></script>
 </body>
 </html>

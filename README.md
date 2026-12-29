@@ -18,6 +18,8 @@ Numbers from the data up to 25 December 2026.
 
 ## How to read the page
 
+The site opens on a landing page. **Open dashboard** leads to four pages: **Overview**, **Explorer**, **Compare** and **Methodology**. On a computer each page fits on one screen. A currency in **Explorer** has four tabs: **Today**, **Control chart**, **Forecast** and **Details**.
+
 The labels below are the English ones. Press **ID** for Indonesian.
 
 | On the page | What it tells you |
@@ -28,8 +30,8 @@ The labels below are the English ones. Press **ID** for Indonesian.
 | **Is today unusual?** | The thick mark is today, the shaded band is the normal range, the dots are the 20 trading days before. |
 | **The dollar, or the country?** | Splits today's move into the part shared with other currencies and the rest. |
 | **Control chart** | One point per day. Points outside the dashed limits are signals. **CUSUM** and **EWMA** find slow shifts. |
-| **The next 30 trading days** | The likely range for the chosen model. Every model stays available in the **Model** menu. |
-| **How the volatility models are weighted** | The weight of each volatility model and the score of each weighting method. |
+| **Forecast** | The likely range for the chosen model. Every model stays available in the **Model** menu. |
+| **Details**, then **Volatility** | The weight of each volatility model and the score of each weighting method. |
 
 ## Methods
 
