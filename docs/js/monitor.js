@@ -16,10 +16,12 @@ const has = (v) => typeof v === 'number' && Number.isFinite(v);
 
 const S = {
   lang: store('wcm-lang') ?? (navigator.language?.toLowerCase().startsWith('id') ? 'id' : 'en'),
+  page: 'home', sheetTab: 'control',
   code: null, base: 'USD', flip: false, chart: 'move', span: 180, model: null, bands: 'standard', amount: 1000,
   compare: ['IDR', 'MYR', 'SGD', 'THB'], compareSpan: 180, sort: 'unusual', query: '', region: '', only: 'all', map: 'all', stars: loadWatchlist(),
   sum: null, by: new Map(), raw: null, detail: null, display: null, audit: null, factors: null, cv: null, open: new Set()
 };
+const PAGES = new Set(['home', 'overview', 'explorer', 'compare', 'method']);
 const L = (en, id) => (S.lang === 'id' ? id : en);
 
 /* ---------- Words and numbers ---------- */
@@ -169,10 +171,11 @@ function drawControl(d) {
   if (!host) return;
   const n = d.series.dates.length, from = S.span ? Math.max(0, n - S.span) : 0, cut = (a) => a.slice(from), dates = cut(d.series.dates);
   const p1 = d.series.dates.indexOf(d.spc.phase1_fit_end ?? d.spc.phase1_end_date) - from;
-  const shared = { dates, fmtDate: tickDate, fmt: (v) => num(v, Math.abs(v) % 1 ? 1 : 0), split: p1, splitLabel: L('Monitoring starts', 'Mulai dipantau'), label: `${currencyName(d.code)}: ${CHARTS().find(([k]) => k === S.chart)[1]}` };
+  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(190, Math.min(280, Math.round(innerHeight * 0.31))) : 260;
+  const shared = { dates, fmtDate: tickDate, fmt: (v) => num(v, Math.abs(v) % 1 ? 1 : 0), height: h, split: p1, splitLabel: L('Monitoring starts', 'Mulai dipantau'), label: `${currencyName(d.code)}: ${CHARTS().find(([k]) => k === S.chart)[1]}` };
   if (S.chart === 'vol') { // no limits here, so a plain line
     const v = cut(d.series.sigma_pct);
-    comparePlot(host, { ...shared, series: [{ code: '%', values: v }], fmt: (x) => num(x, 2), height: 300, tip: (i) => `<strong>${date(dates[i])}</strong><br>${num(v[i], 2)}%` });
+    comparePlot(host, { ...shared, series: [{ code: '%', values: v }], fmt: (x) => num(x, 2), height: h, tip: (i) => `<strong>${date(dates[i])}</strong><br>${num(v[i], 2)}%` });
     return;
   }
   const one = { move: [d.series.z_scores, d.spc.fattail_warn, d.spc.fattail_crit], country: [d.factor?.country_z, d.factor?.country_warn, d.factor?.country_crit], ewma: [d.series.ewma, d.spc.ewma_ucl, 99], aewma: [d.series.aewma, d.spc.aewma_ucl, 99], cusum: [d.series.cusum_pos, d.spc.cusum_h, 99] }[S.chart];
@@ -189,9 +192,10 @@ function bandsOf(d, id) {
 function drawRange(d) {
   const host = $('range');
   if (!host) return;
+  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(200, Math.min(310, Math.round(innerHeight * 0.36))) : 280;
   const id = activeModel(d), fc = bandsOf(d, id), past = d.series.actual.slice(-(S.span || 523)), dates = d.series.dates.slice(-past.length).concat(d.forecast.dates);
   rangePlot(host, {
-    dates, past, fc, fmtDate: tickDate, fmt: rate, label: `${currencyName(d.code)}: ${L('rate and 30-day range', 'kurs dan rentang 30 hari')}`,
+    dates, past, fc, height: h, fmtDate: tickDate, fmt: rate, label: `${currencyName(d.code)}: ${L('rate and 30-day range', 'kurs dan rentang 30 hari')}`,
     tip: (i) => { const k = i - past.length; return k < 0 ? `<strong>${date(dates[i])}</strong><br>${rate(past[i])}` : `<strong>${date(dates[i])}</strong><br>95%: ${rate(fc.lo95[k])} – ${rate(fc.hi95[k])}<br>80%: ${rate(fc.lo80[k])} – ${rate(fc.hi80[k])}`; }
   });
 }
@@ -246,35 +250,54 @@ function renderSheet() {
   const brk = c.regime_change && typeof c.break_date === 'string' ? `<p class="note">${L(`This currency changed its behaviour around ${date(c.break_date)}. Read older days with care.`, `Perilaku mata uang ini berubah sekitar ${date(c.break_date)}. Baca hari-hari sebelumnya dengan hati-hati.`)}</p>` : '';
   const charts = CHARTS().filter(([x]) => x !== 'country' || Array.isArray(d.factor?.country_z));
   if (!charts.some(([x]) => x === S.chart)) S.chart = 'move';
+  const tabs = self
+    ? [['control', L('Control chart', 'Control chart')], ['details', L('Models & checks', 'Model & pemeriksaan')]]
+    : [['control', L('Control chart', 'Control chart')], ['forecast', L('30-day forecast', 'Ramalan 30 hari')], ['details', L('Models & checks', 'Model & pemeriksaan')]];
+  if (!tabs.some(([t]) => t === S.sheetTab)) S.sheetTab = 'control';
+  const tabBar = peg ? '' : `<div class="seg" role="tablist" aria-label="${L('Sheet views', 'Tampilan lembar')}">${tabs.map(([t, label]) => `<button type="button" role="tab" data-sheet-tab="${t}" aria-pressed="${S.sheetTab === t}" aria-selected="${S.sheetTab === t}">${label}</button>`).join('')}</div>`;
+  const bodyHtml = peg
+    ? `<p>${L('A fixed rate has no daily surprise to monitor, so there are no control limits and no forecast here.', 'Kurs tetap tidak punya kejutan harian untuk dipantau, jadi di sini tidak ada batas kendali dan ramalan.')}</p>`
+    : S.sheetTab === 'forecast' && !self
+      ? `<section class="sheet__chart-sec"><div class="row"><h2>${L('The next 30 trading days', '30 hari bursa ke depan')}</h2>${pick('model', modelIds(d).map((m) => [m, `${MODELS()[m]}${m === d.recommended_model ? ` ${L('(recommended)', '(disarankan)')}` : ''}`]), id, L('Model', 'Model'))}</div>
+          <p>${L(`By ${date(d.forecast.dates[k])} the rate should be between <strong>${rate(fc.lo95[k])}</strong> and <strong>${rate(fc.hi95[k])}</strong>, with 95% confidence.`, `Sampai ${date(d.forecast.dates[k])} kursnya diperkirakan antara <strong>${rate(fc.lo95[k])}</strong> dan <strong>${rate(fc.hi95[k])}</strong>, dengan keyakinan 95%.`)}</p>
+          <div id="range" class="plot" style="margin-top:6px"></div>
+          <div class="row" style="margin-top:6px"><label class="note">${L('Amount in', 'Jumlah dalam')} ${S.flip ? c.code : S.base} <input class="pick" id="amount" type="number" min="0" step="any" inputmode="decimal" value="${S.amount}" style="width:9rem" /></label><p id="amount-out"></p>
+          ${id === d.recommended_model && d.forecast.conformal?.point ? seg('bands', [['standard', L('Model range', 'Rentang model')], ['calibrated', L('Calibrated range', 'Rentang terkalibrasi')]], S.bands, L('Range type', 'Jenis rentang')) : ''}</div></section>`
+      : S.sheetTab === 'details'
+        ? `${fold('weights', L('How the volatility models are weighted', 'Cara model volatilitas dibobot'), weightsBlock(S.raw))}${fold('models', L('All forecast models and their errors', 'Semua model ramalan dan galatnya'), modelsBlock(S.raw))}${fold('signals', L('Past signals', 'Sinyal sebelumnya'), signalsBlock(S.raw))}${fold('audit', L('Earlier forecasts against what happened', 'Ramalan lama dan kenyataannya'), auditBlock(S.raw))}${fold('checks', L('Model checks', 'Pemeriksaan model'), checksBlock(S.raw))}`
+        : `<div class="sheet__summary-grid">
+            <section><h2>${L('Is today unusual?', 'Apakah hari ini tidak biasa?')}</h2><div style="margin-top:6px">${gauge(c, S.raw)}</div>
+              <p class="note">${L('Thick mark: today. Pale dots: prior 20 days.', 'Garis tebal: hari ini. Titik pucat: 20 hari sebelumnya.')}${S.base === 'USD' && !S.flip ? '' : ` ${L('Monitored vs USD.', 'Dipantau terhadap USD.')}`}</p></section>
+            ${factorBlock(S.raw)}
+          </div>
+          <section class="sheet__chart-sec"><div class="row"><h2>${L('Control chart', 'Control chart')}</h2>${seg('span', [[60, L('3m', '3b')], [180, L('9m', '9b')], [0, L('2y', '2t')]], S.span, L('Period', 'Periode'))}</div>
+            <div>${seg('chart', charts, S.chart, L('Chart type', 'Jenis grafik'))}</div>
+            <div id="control" class="plot" style="margin-top:4px"></div><p class="note">${EXPLAIN[S.chart]()}</p></section>`;
   $('sheet').innerHTML = `
-    <header>
-      <h2 class="verdict">${esc(title)}</h2>
-      <p class="mute" style="margin-top:6px">${esc(place(c.code))} · ${status(c)}</p>
-      <div class="sheet__tools">
-        <button type="button" class="btn" data-star="${c.code}" aria-pressed="${star}">${star ? '★' : '☆'} ${star ? L('Saved', 'Tersimpan') : L('Save', 'Simpan')}</button>
-        <button type="button" class="btn" data-act="link">${L('Copy link', 'Salin tautan')}</button>
-        ${pick('base', Object.keys(BASE_CURRENCIES).map((b) => [b, b]), S.base, L('Priced in', 'Dihitung dalam'))}
-        <button type="button" class="btn" data-act="flip" aria-pressed="${S.flip}">${L('Flip', 'Balik')}</button>
+    <header class="sheet__head">
+      <div class="sheet__title-row">
+        <div>
+          <h2 class="verdict">${esc(title)}</h2>
+          <p class="mute" style="margin-top:4px;font-size:0.86rem;">${esc(place(c.code))} · ${status(c)}</p>
+        </div>
+        <div class="sheet__tools">
+          <button type="button" class="btn" data-star="${c.code}" aria-pressed="${star}">${star ? '★' : '☆'} ${star ? L('Saved', 'Tersimpan') : L('Save', 'Simpan')}</button>
+          <button type="button" class="btn" data-act="link">${L('Copy link', 'Salin tautan')}</button>
+          ${pick('base', Object.keys(BASE_CURRENCIES).map((b) => [b, b]), S.base, L('In', 'Dalam'))}
+          <button type="button" class="btn" data-act="flip" aria-pressed="${S.flip}">${L('Flip', 'Balik')}</button>
+        </div>
       </div>
-    </header>
-    <div>
-      <p class="rate"><span><strong>${rate(d.spot)}</strong> ${unit}</span><span>${L('1 day', '1 hari')} <span class="${tone(weakening(d, d.chg_1d_pct))}">${pct(d.chg_1d_pct)}</span></span><span>${L('1 month', '1 bulan')} <span class="${tone(weakening(d, month))}">${pct(month)}</span></span></p>
+      <div class="sheet__bar">
+        <p class="rate"><span><strong>${rate(d.spot)}</strong> ${unit}</span><span>${L('1d', '1h')} <span class="${tone(weakening(d, d.chg_1d_pct))}">${pct(d.chg_1d_pct)}</span></span><span>${L('1m', '1b')} <span class="${tone(weakening(d, month))}">${pct(month)}</span></span></p>
+        ${tabBar}
+      </div>
       ${brk}
-    </div>
-    ${peg ? `<p>${L('A fixed rate has no daily surprise to monitor, so there are no control limits and no forecast here.', 'Kurs tetap tidak punya kejutan harian untuk dipantau, jadi di sini tidak ada batas kendali dan ramalan.')}</p>` : `
-    <section><h2>${L('Is today unusual?', 'Apakah hari ini tidak biasa?')}</h2><div style="margin-top:10px">${gauge(c, S.raw)}</div>
-      <p class="note">${L('The thick mark is today. Pale dots are the 20 trading days before. Limits are this currency\'s own.', 'Garis tebal adalah hari ini. Titik pucat adalah 20 hari bursa sebelumnya. Batasnya milik mata uang ini sendiri.')}${S.base === 'USD' && !S.flip ? '' : ` ${L('Monitoring is always against the US dollar.', 'Pemantauan selalu terhadap dolar AS.')}`}</p></section>
-    ${factorBlock(S.raw)}
-    <section><div class="row"><h2>${L('Control chart', 'Control chart')}</h2>${seg('span', [[60, L('3 months', '3 bulan')], [180, L('9 months', '9 bulan')], [0, L('2 years', '2 tahun')]], S.span, L('Period', 'Periode'))}</div>
-      ${seg('chart', charts, S.chart, L('Chart type', 'Jenis grafik'))}
-      <div id="control" class="plot" style="margin-top:14px"></div><p class="note">${EXPLAIN[S.chart]()}</p></section>
-    ${self ? '' : `<section><div class="row"><h2>${L('The next 30 trading days', '30 hari bursa ke depan')}</h2>${pick('model', modelIds(d).map((m) => [m, `${MODELS()[m]}${m === d.recommended_model ? ` ${L('(recommended)', '(disarankan)')}` : ''}`]), id, L('Model', 'Model'))}</div>
-      <p>${L(`By ${date(d.forecast.dates[k])} the rate should be between <strong>${rate(fc.lo95[k])}</strong> and <strong>${rate(fc.hi95[k])}</strong>, with 95% confidence.`, `Sampai ${date(d.forecast.dates[k])} kursnya diperkirakan antara <strong>${rate(fc.lo95[k])}</strong> dan <strong>${rate(fc.hi95[k])}</strong>, dengan keyakinan 95%.`)}</p>
-      <div id="range" class="plot" style="margin-top:14px"></div>
-      <div class="row" style="margin-top:12px"><label class="note">${L('Amount in', 'Jumlah dalam')} ${S.flip ? c.code : S.base} <input class="pick" id="amount" type="number" min="0" step="any" inputmode="decimal" value="${S.amount}" style="width:9rem" /></label><p id="amount-out"></p>
-      ${id === d.recommended_model && d.forecast.conformal?.point ? seg('bands', [['standard', L('Model range', 'Rentang model')], ['calibrated', L('Calibrated range', 'Rentang terkalibrasi')]], S.bands, L('Range type', 'Jenis rentang')) : ''}</div></section>`}`}
-    ${peg ? '' : fold('weights', L('How the volatility models are weighted', 'Cara model volatilitas dibobot'), weightsBlock(S.raw)) + fold('models', L('All forecast models and their errors', 'Semua model ramalan dan galatnya'), modelsBlock(S.raw)) + fold('signals', L('Past signals', 'Sinyal sebelumnya'), signalsBlock(S.raw)) + fold('audit', L('Earlier forecasts against what happened', 'Ramalan lama dan kenyataannya'), auditBlock(S.raw)) + fold('checks', L('Model checks', 'Pemeriksaan model'), checksBlock(S.raw))}`;
-  if (!peg) { drawControl(S.raw); drawRange(d); showAmount(d); }
+    </header>
+    <div class="sheet__body">${bodyHtml}</div>`;
+  if (!peg) {
+    if (S.sheetTab === 'control') drawControl(S.raw);
+    else if (S.sheetTab === 'forecast' && !self) { drawRange(d); showAmount(d); }
+  }
 }
 function showAmount(d = S.display) {
   const o = $('amount-out');
@@ -292,7 +315,7 @@ function renderPicked() {
 
 let requestId = 0;
 let requestedBase = S.base, requestedCode = S.code;
-async function select(code, { scroll = false, push = true, base = requestedBase } = {}) {
+async function select(code, { openExplorer = false, push = true, base = requestedBase } = {}) {
   if (!S.by.has(code)) return false;
   const id = ++requestId;
   requestedBase = base;
@@ -316,10 +339,10 @@ async function select(code, { scroll = false, push = true, base = requestedBase 
     $('sheet').prepend(message);
     return;
   }
+  if (openExplorer) showPage('explorer', { push: false });
   if (push) history.replaceState(null, '', '#' + code);
   renderSheet(); renderPicked(); globe?.focusCurrency(code);
   document.querySelectorAll('[data-row]').forEach((r) => r.classList.toggle('is-on', r.dataset.row === code));
-  if (scroll) $(innerWidth > 1000 ? 'explorer' : 'sheet').scrollIntoView({ block: 'start' });
   return true;
 }
 
@@ -386,26 +409,68 @@ function renderMethod() {
     [L('Reading many alarms', 'Membaca banyak alarm'), L('With this many currencies some signals appear on most days, and they come in clusters when the dollar jumps. One signal alone is a reason to look, not a conclusion.', 'Dengan mata uang sebanyak ini, hampir setiap hari ada sinyal, dan sinyalnya bergerombol saat dolar melonjak. Satu sinyal adalah alasan untuk memeriksa, bukan kesimpulan.')],
     [L('The study behind it', 'Penelitian yang mendasari'), `Alfarizi, M. F., &amp; Fadani, R. I. (2026). <cite>Deteksi Sinyal Out-of-Control pada Peramalan Nilai Tukar Melalui Pendekatan ARIMA-Control Chart</cite>. Seminar Nasional Statistika XIV, ${L('Universitas Padjadjaran', 'Universitas Padjadjaran')}.`]
   ];
-  $('method').innerHTML = `<h2>${L('How it works', 'Cara kerjanya')}</h2><div class="cols">${items.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}</div>`;
+  $('method-body').innerHTML = `<h2>${L('How it works', 'Cara kerjanya')}</h2><div class="cols">${items.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}</div>`;
 }
 
 /* ---------- Start and events ---------- */
-let globe = null, cover = null;
-const seen = (id, fn) => { const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: '400px' }); io.observe($(id)); };
-let compareOn = false;
+let globe = null, cover = null, compareOn = false, factorsLoading = false;
+
+function showPage(next, { push = true } = {}) {
+  const target = PAGES.has(next) ? next : 'home';
+  S.page = target;
+  for (const id of PAGES) {
+    const el = $(id);
+    if (el) el.classList.toggle('is-active', id === target);
+  }
+  document.querySelectorAll('#pages a').forEach((a) => {
+    if (a.hash === `#${target}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (push) history.replaceState(null, '', `#${target}`);
+  scrollTo(0, 0);
+  cover?.pause(target !== 'home' || S.still);
+  if (target === 'home') requestAnimationFrame(() => cover?.resize());
+  else if (target === 'overview') requestAnimationFrame(() => { globe?.resize(); globe?.focusCurrency(S.code); });
+  else if (target === 'explorer') requestAnimationFrame(() => renderSheet());
+  else if (target === 'compare') {
+    if (!S.factors && !factorsLoading) {
+      factorsLoading = true;
+      fetchGlobalFactors().then((f) => { S.factors = f; compareOn = true; renderCompare(); }).catch(() => { compareOn = true; renderCompare(); });
+    } else {
+      compareOn = true;
+      requestAnimationFrame(() => renderCompare());
+    }
+  }
+}
 
 function renderEverything() {
   renderChrome(); renderDay(); renderPicked(); renderSheet(); renderAll(); renderMethod(); renderPause(); globe?.relabel();
-  if (compareOn) renderCompare();
+  if (compareOn && S.page === 'compare') renderCompare();
 }
 
 document.addEventListener('click', async (e) => {
+  const link = e.target.closest('a[href^="#"]');
+  if (link) {
+    const h = link.getAttribute('href').slice(1);
+    if (PAGES.has(h)) {
+      e.preventDefault();
+      showPage(h);
+      return;
+    }
+    const code = h.toUpperCase();
+    if (S.by.has(code)) {
+      e.preventDefault();
+      select(code, { openExplorer: true });
+      return;
+    }
+  }
   const b = e.target.closest('button');
   if (!b) return;
   const D = b.dataset;
-  if (D.lang) { S.lang = D.lang; store('wcm-lang', S.lang); renderEverything(); }
+  if (D.sheetTab) { S.sheetTab = D.sheetTab; renderSheet(); $('sheet').querySelector(`[data-sheet-tab="${D.sheetTab}"]`)?.focus({ preventScroll: true }); }
+  else if (D.lang) { S.lang = D.lang; store('wcm-lang', S.lang); renderEverything(); }
   else if (b.id === 'theme') { const r = document.documentElement, light = r.dataset.theme !== 'light'; if (light) r.dataset.theme = 'light'; else delete r.dataset.theme; store('wcm-theme', light ? 'light' : 'dark'); renderChrome(); globe?.setTheme(); cover?.setTheme(); }
-  else if (b.id === 'cover-pause') { S.still = !S.still; store('wcm-still', S.still ? 'on' : 'off'); cover.pause(S.still); renderPause(); }
+  else if (b.id === 'cover-pause') { S.still = !S.still; store('wcm-still', S.still ? 'on' : 'off'); cover.pause(S.page !== 'home' || S.still); renderPause(); }
   else if (D.mode) { globe?.setLayerMode(D.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }
   else if (D.star) { S.stars = S.stars.includes(D.star) ? S.stars.filter((c) => c !== D.star) : [...S.stars, D.star]; saveWatchlist(S.stars); const inSheet = $('sheet').contains(b); renderSheet(); renderRows(); (inSheet ? $('sheet') : $('all')).querySelector(`[data-star="${D.star}"]`)?.focus({ preventScroll: true }); }
   else if (D.set) {
@@ -418,7 +483,7 @@ document.addEventListener('click', async (e) => {
   else if (D.bloc) { S.compare = D.bloc.split(','); renderCompare(); }
   else if (D.act === 'flip') { S.flip = !S.flip; S.display = S.flip ? invertDetailQuote(S.detail) : S.detail; renderSheet(); renderPicked(); $('sheet').querySelector('[data-act=flip]').focus(); }
   else if (D.act === 'link') { const ok = await navigator.clipboard?.writeText(location.href).then(() => true, () => false); b.textContent = ok ? L('Copied', 'Tersalin') : location.href; }
-  else if (D.code) select(D.code);
+  else if (D.code) select(D.code, { openExplorer: S.page === 'overview' && S.code === D.code });
 });
 document.addEventListener('change', async (e) => {
   const k = e.target.dataset.pick, v = e.target.value;
@@ -434,9 +499,13 @@ document.addEventListener('change', async (e) => {
   document.querySelector(`[data-pick=${k}]`)?.focus({ preventScroll: true });
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'find') { S.query = e.target.value.trim().toLowerCase(); renderRows(); $('rows').scrollTop = 0; } if (e.target.id === 'amount') { S.amount = Math.max(0, Number(e.target.value) || 0); showAmount(); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'find') { const c = listed()[0]; if (c) select(c.code, { scroll: true }); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'find') { const c = listed()[0]; if (c) { select(c.code, { openExplorer: true }); $('sheet').focus({ preventScroll: true }); } } });
 document.addEventListener('toggle', (e) => { const f = e.target.dataset?.fold; if (f) S.open[e.target.open ? 'add' : 'delete'](f); }, true);
-addEventListener('hashchange', () => { const c = location.hash.slice(1).toUpperCase(); if (S.by.has(c)) select(c, { push: false, scroll: true }); });
+addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (PAGES.has(h)) showPage(h, { push: false });
+  else if (S.by.has(h.toUpperCase())) select(h.toUpperCase(), { push: false, openExplorer: true });
+});
 
 renderChrome();
 try {
@@ -444,8 +513,10 @@ try {
   S.by = new Map(S.sum.currencies.map((c) => [c.code, c]));
   renderDay(); renderMethod();
   $('map-mode').hidden = !S.sum.currencies.some((c) => has(c.country_z));
-  const wish = location.hash.slice(1).toUpperCase();
-  await select(S.by.has(wish) ? wish : 'IDR', { push: false, scroll: S.by.has(wish) });
+  const rawHash = location.hash.slice(1);
+  const wish = rawHash.toUpperCase();
+  const initialPage = PAGES.has(rawHash) ? rawHash : S.by.has(wish) ? 'explorer' : 'home';
+  await select(S.by.has(wish) ? wish : 'IDR', { push: false });
   renderAll();
   // the same globe behind the opening page, rising from the bottom edge
   cover = createEditorialGlobe('cover-globe', {
@@ -453,7 +524,7 @@ try {
     glow: true, text: () => ({})
   });
   S.still = { on: true, off: false }[store('wcm-still')] ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
-  cover.setCurrencies(S.sum.currencies); cover.pause(S.still); cover.setAutoSpin(true); renderPause();
+  cover.setCurrencies(S.sum.currencies); cover.pause(initialPage !== 'home' || S.still); cover.setAutoSpin(true); renderPause();
   globe = createEditorialGlobe('globe', {
     onSelectCurrency: (c) => select(c),
     glow: { on: true, off: false }[store('wcm-glow')], onGlow: (on) => store('wcm-glow', on ? 'on' : 'off'),
@@ -462,12 +533,9 @@ try {
     text: () => ({ label: L('World map. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The list of currencies below holds the same data.', 'Peta dunia. Tombol panah memutar, plus dan minus memperbesar atau memperkecil, Enter membuka negara di tengah. Daftar mata uang di bawah memuat data yang sama.'), zoomIn: L('Zoom in', 'Perbesar'), zoomOut: L('Zoom out', 'Perkecil'), glow: L('Moving light', 'Cahaya bergerak'), stronger: L('Stronger', 'Menguat'), normal: L('Normal', 'Biasa'), weaker: L('Weaker', 'Melemah'), fixed: L('Fixed or US dollar', 'Kurs tetap atau dolar AS'), failed: L('The map could not be loaded. The list below holds the same data.', 'Peta gagal dimuat. Daftar di bawah memuat data yang sama.') })
   });
   globe.setCurrencies(S.sum.currencies); globe.focusCurrency(S.code);
-  fetchAuditLog().then((a) => { S.audit = a; renderSheet(); });
+  fetchAuditLog().then((a) => { S.audit = a; if (S.sheetTab === 'details') renderSheet(); });
   fetchCvSummary().then((c) => { S.cv = c; renderMethod(); });
-  // mark the section in view in the menu
-  const spy = new IntersectionObserver((en) => en.forEach((e) => { if (e.isIntersecting) document.querySelectorAll('#pages a').forEach((a) => { if (a.hash === `#${e.target.id}`) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }), { rootMargin: '-30% 0px -65%' });
-  for (const id of ['home', 'overview', 'explorer', 'compare', 'method']) spy.observe($(id));
-  seen('compare', async () => { S.factors = await fetchGlobalFactors(); compareOn = true; renderCompare(); });
+  showPage(initialPage, { push: false });
 } catch (err) {
   console.error(err);
   $('day').innerHTML = $('sheet').innerHTML = `<p class="wait">${L('The data could not be loaded. Check your connection and reload the page.', 'Data gagal dimuat. Periksa koneksi lalu muat ulang halaman.')}</p>`;

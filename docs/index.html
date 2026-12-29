@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#07070d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link rel="preload" href="fonts/inter-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/monitor.css?v=2" />
+  <link rel="stylesheet" href="css/monitor.css?v=3" />
   <script>
     // before first paint, so the page never flashes the wrong theme
     try { if (localStorage.getItem('wcm-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* storage blocked: dark theme */ }
@@ -26,7 +26,7 @@
     <div class="top__in">
       <a class="brand" href="#home" aria-label="World Currency Monitor"><svg viewBox="0 0 25 28" aria-hidden="true"><path d="M18.6 2.6h6.1L7.7 17.6H1.6Z"/><path d="M17 11.4h6.1L5.9 26.6H-.2Z"/></svg><span>World Currency Monitor</span></a>
       <nav class="pages" id="pages">
-        <a href="#home" data-t="home" aria-current="true"></a><a href="#overview" data-t="overview"></a><a href="#explorer" data-t="explorer"></a><a href="#compare" data-t="compare"></a><a href="#method" data-t="method"></a>
+        <a href="#home" data-t="home" aria-current="page"></a><a href="#overview" data-t="overview"></a><a href="#explorer" data-t="explorer"></a><a href="#compare" data-t="compare"></a><a href="#method" data-t="method"></a>
       </nav>
       <div class="top__tools">
         <div class="seg" role="group" id="lang"><button type="button" data-lang="id">ID</button><button type="button" data-lang="en">EN</button></div>
@@ -36,7 +36,7 @@
   </header>
 
   <main>
-    <section id="home" class="cover">
+    <section id="home" class="page cover is-active" aria-label="Cover">
       <div id="cover-globe"></div>
       <div class="cover__copy">
         <p class="cover__pill" id="cover-date" data-t="loading"></p>
@@ -47,7 +47,7 @@
       <div class="cover__foot"><div class="cover__stats" id="cover-stats"></div><button type="button" class="btn" id="cover-pause" hidden></button></div>
     </section>
 
-    <section id="overview">
+    <section id="overview" class="page overview-page">
       <div class="overview">
         <div class="lead">
           <div class="lead__head"><h2 class="title" data-t="title"></h2><p data-t="intro"></p></div>
@@ -64,16 +64,20 @@
       <div class="kpis" id="kpis"></div>
     </section>
 
-    <section id="explorer" class="band explorer">
+    <section id="explorer" class="page explorer">
       <div class="card list" id="all"></div>
       <article id="sheet" class="card sheet" tabindex="-1"><p class="wait" data-t="loading"></p></article>
     </section>
-    <section id="compare" class="band card"></section>
-    <section id="method" class="band"></section>
+
+    <section id="compare" class="page card compare-page"></section>
+
+    <section id="method" class="page method-page">
+      <div id="method-body"></div>
+      <footer class="foot" id="foot"></footer>
+    </section>
   </main>
 
-  <footer class="foot" id="foot"></footer>
   <noscript><p class="wait">This page needs JavaScript to draw the charts.</p></noscript>
-  <script type="module" src="js/monitor.js?v=2"></script>
+  <script type="module" src="js/monitor.js?v=3"></script>
 </body>
 </html>
