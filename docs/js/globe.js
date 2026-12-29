@@ -2,7 +2,8 @@
  * World Currency Monitor globe.
  * Colour shows the direction of today's move against the dollar and gets stronger the
  * more unusual the move is. Quiet countries stay grey.
- * WebGL2 without a 3D library; draws only when something changes.
+ * WebGL2 without a 3D library. The map is drawn only when something changes; the light around
+ * it (glow.js) has its own canvas and stops when it is switched off or out of view.
  *
  * Mesh, shading and pointer handling adapted from World Salary Map
  * (MIT, (c) 2026 Gregorius Adiyatma Pradana, Febrianggi Caesar Immanuel;
@@ -10,6 +11,7 @@
  */
 import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=13';
 import earcut from '../vendor/earcut.js';
+import { createGlow } from './glow.js?v=1';
 
 const RAD = Math.PI / 180;
 const CAM = 6;        // camera distance in globe radii
@@ -50,6 +52,7 @@ function palette(node) {
   return {
     seaHi: rgb('--globe-sea-hi', '#402759'), seaLo: rgb('--globe-sea-lo', '#120c22'), land: rgb('--globe-land', '#766a90'),
     fixed: rgb('--globe-fixed-land', '#4a425e'), none: rgb('--globe-no-data', '#2f2740'), line: rgb('--globe-line', '#150e25'),
+    glowCool: rgb('--globe-glow-cool', '#a98bff'), glowWarm: rgb('--globe-glow-warm', '#f0b8ff'), dark: cs.colorScheme !== 'light',
     weak: rgb('--globe-weak', '#ff7fa6'), strong: rgb('--globe-strong', '#93a5ff'), ink: rgb('--globe-ink', '#ffffff')
   };
 }
@@ -229,7 +232,7 @@ function createGl(canvas, mesh, items) {
     paint(values) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, items.length, 1, 0, gl.RGBA, gl.FLOAT, values); },
     theme(t) { gl.uniform3fv(U.hi, t.seaHi); gl.uniform3fv(U.lo, t.seaLo); gl.uniform3fv(U.line, t.line); gl.uniform3fv(U.ink, t.ink); },
     draw(v) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(...(v.box ?? [0, 0, canvas.width, canvas.height]));
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       common(v); gl.uniform4f(U.pick, 0, 0, 1, 1);
       pass(0, 'sphere', gl.TRIANGLES); pass(1, 'land', gl.TRIANGLES);
@@ -269,33 +272,58 @@ function createFlat(host, items) {
 /* ---------- Component ---------- */
 
 /**
- * options.text(): { label, zoomIn, zoomOut, stronger, normal, weaker, fixed, failed }, read again by relabel().
+ * options.text(): { label, zoomIn, zoomOut, glow, stronger, normal, weaker, fixed, failed }, read again by relabel().
  * options.tip(c) returns tooltip HTML, options.say(c) one plain sentence, options.onSelectCurrency(code).
+ * options.scene(width, height) makes it a picture behind other content: it returns { x, y, r }, the centre and radius of the
+ * globe in pixels, and the globe then takes no input and shows no controls. pause(true) holds a scene still.
+ * options.glow starts the light on or off (default: on, unless the visitor asks for less motion); options.onGlow(flag) follows the button.
  */
 export function createEditorialGlobe(containerId, options = {}) {
   const host = document.getElementById(containerId);
   if (!host) return null;
   host.replaceChildren();
   host.classList.add('globe3d');
-  host.tabIndex = 0;
-  host.setAttribute('role', 'application');
+  const scene = options.scene;
+  if (scene) { host.classList.add('globe3d--scene'); host.inert = true; host.setAttribute('aria-hidden', 'true'); }
+  else { host.tabIndex = 0; host.setAttribute('role', 'application'); }
   const make = (tag, cls, html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; host.append(e); return e; };
   const canvas = make('canvas', 'globe3d__canvas');
+  const light = make('canvas', 'globe3d__glow'); light.setAttribute('aria-hidden', 'true');
   const live = make('span', 'sr-only'); live.setAttribute('aria-live', 'polite');
-  const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77">−</button>');
+  const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77">−</button><button type="button" class="globe-zoom-btn" data-glow hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 1.5c.7 6.6 3.2 9.4 10.5 10.5C15.2 13.1 12.7 15.9 12 22.5 11.3 15.9 8.8 13.1 1.5 12 8.8 10.9 11.3 8.1 12 1.5Z"/></svg></button>');
   const legend = make('div', 'globe3d__legend');
   const tip = make('div', 'globe-tooltip'); tip.setAttribute('aria-hidden', 'true');
 
   const s = { items: [], byCode: new Map(), selected: null, hover: null, mode: 'total', filter: 'all', lon: 112, lat: 4, zoom: 1, W: 0, H: 0 };
   let draw = null, now = null, from = null, to = null, morph = 0, turn = null, spin = null, queued = false, seen = true, dead = false;
-  let auto = false, rest = 0, tick = 0; // slow rotation, off until a caller turns it on; it waits after every interaction
+  let still = false, auto = false, rest = 0, tick = 0; // slow rotation, off until a caller turns it on; it waits after every interaction
   const off = new AbortController(), on = { signal: off.signal };
 
-  const view = () => {
+  // A scene draws a square larger than the canvas, so the light is not cut off beside the globe
+  const frameOf = (ratio) => {
+    if (!scene) return {};
+    const { x, y, r } = scene(s.W, s.H), d = 2 * r / FIT * 1.6;
+    return { w: d, h: d, zoom: 1 / 1.6, box: [x - d / 2, s.H - y - d / 2, d, d].map((n) => Math.round(n * ratio)) };
+  };
+  const view = (ratio = canvas.width / s.W) => {
     const a = -s.lon * RAD, b = s.lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
     const k = FIT * Math.sqrt(CAM * CAM - 1), m = Math.min(s.W, s.H);
-    return { rot: [ca, sb * sa, -cb * sa, 0, cb, sb, sa, -sb * ca, cb * ca], sx: (k * m) / s.W, sy: (k * m) / s.H, zoom: s.zoom, w: s.W, h: s.H, hover: s.hover, selected: s.selected };
+    return { rot: [ca, sb * sa, -cb * sa, 0, cb, sb, sa, -sb * ca, cb * ca], sx: scene ? k : (k * m) / s.W, sy: scene ? k : (k * m) / s.H, zoom: s.zoom, w: s.W, h: s.H, hover: s.hover, selected: s.selected, ...frameOf(ratio) };
   };
+  // The light runs at 30 frames a second, or with the globe while that turns
+  let glow = null, glowOn = options.glow ?? !reduced(), glowQueued = false, glowLast = 0;
+  const shine = () => { if (glow && glowOn && seen && !still && !dead && !glowQueued) { glowQueued = true; requestAnimationFrame(glowFrame); } };
+  function glowFrame(t) {
+    glowQueued = false;
+    if (!glow || !glowOn || still || dead) return;
+    if (queued || t - glowLast > 30) { glowLast = t; if (s.W && s.H) glow.draw(view(light.width / s.W), t / 1000); }
+    shine();
+  }
+  function setGlow(flag) {
+    glowOn = Boolean(flag);
+    zoomBox.children[2].setAttribute('aria-pressed', glowOn);
+    if (glowOn) shine(); else glow?.clear();
+  }
   const queue = () => { if (!queued && seen && draw && !dead) { queued = true; requestAnimationFrame(frame); } };
   const move = (dx, dy) => { s.lon = wrap(s.lon + dx); s.lat = clamp(s.lat + dy, -80, 80); };
 
@@ -317,19 +345,19 @@ export function createEditorialGlobe(containerId, options = {}) {
       move(spin.x * dt, spin.y * dt);
       spin.x *= Math.exp(-dt / 320); spin.y *= Math.exp(-dt / 320);
       if (Math.hypot(spin.x, spin.y) < 0.004) spin = null; else busy = true;
-    } else if (auto) {
+    } else if (auto && !still) {
       if (!ptr.size && t > rest) move(0.0034 * Math.min(40, t - tick), 0);
       busy = true;
     }
     tick = t;
-    if (s.W && s.H) draw.draw(view());
+    if (s.W && s.H) { draw.draw(view()); if (still && glowOn) glow?.draw(view(light.width / s.W), (glowLast || 4e4) / 1000); }
     if (busy) queue();
   }
 
   function repaint(instant = false) {
     if (!draw) return;
     const t = palette(host);
-    draw.theme(t);
+    draw.theme(t); glow?.theme(t);
     const next = new Float32Array(4 * s.items.length);
     s.items.forEach((it, i) => {
       next.set(colourOf(it.code, s.byCode.get(it.code), s.mode, t, s.filter), 4 * i);
@@ -350,9 +378,10 @@ export function createEditorialGlobe(containerId, options = {}) {
   const zoomBy = (f) => focus(s.lon, s.lat, (turn ? turn.zoom + turn.d[2] : s.zoom) * f);
 
   function resize() {
-    const w = host.clientWidth, h = host.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    const w = host.clientWidth, h = host.clientHeight, dpr = Math.min(scene ? 1.5 : 2, devicePixelRatio || 1);
     if (!w || !h || (w === s.W && h === s.H && canvas.width === Math.round(w * dpr))) return;
     s.W = w; s.H = h; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    const soft = Math.min(1.5, dpr); light.width = Math.round(w * soft); light.height = Math.round(h * soft); // soft light needs fewer pixels
     queue();
   }
 
@@ -404,7 +433,7 @@ export function createEditorialGlobe(containerId, options = {}) {
   host.addEventListener('pointerleave', () => { if (!ptr.size) setHover(null); }, on);
   // The wheel scrolls the page; Ctrl + wheel or a trackpad pinch zooms
   host.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); s.zoom = clamp(s.zoom * Math.exp(-e.deltaY / 200), ...ZOOM); turn = null; queue(); } }, { passive: false, signal: off.signal });
-  zoomBox.addEventListener('click', (e) => { const f = Number(e.target.closest('[data-zoom]')?.dataset.zoom); if (f) zoomBy(f); });
+  zoomBox.addEventListener('click', (e) => { const f = Number(e.target.closest('[data-zoom]')?.dataset.zoom); if (f) zoomBy(f); else if (e.target.closest('[data-glow]')) { setGlow(!glowOn); options.onGlow?.(glowOn); } });
   host.addEventListener('keydown', (e) => {
     if (e.target !== host || e.altKey || e.ctrlKey || e.metaKey || !draw) return;
     const step = 10 / s.zoom, m = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
@@ -422,19 +451,24 @@ export function createEditorialGlobe(containerId, options = {}) {
     if (dead) return;
     s.items = items;
     try { draw = createGl(canvas, mesh, items); } catch (e) { console.warn('WebGL2 not used:', e.message); }
-    if (!draw) { canvas.remove(); draw = createFlat(host, items); }
+    if (!draw) { canvas.remove(); light.remove(); draw = createFlat(host, items); }
+    else {
+      try { glow = createGlow(light, CAM); } catch (e) { console.warn('Globe light not used:', e.message); }
+      zoomBox.children[2].hidden = !glow; setGlow(glowOn);
+    }
     now = null; repaint();
   };
+  light.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glow = null; zoomBox.children[2].hidden = true; }, on);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); draw = null; }, on);
   canvas.addEventListener('webglcontextrestored', () => loadItems().then(start), on);
   const ro = new ResizeObserver(resize); ro.observe(host);
-  const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) queue(); }); io.observe(host);
+  const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) { queue(); shine(); } }, { rootMargin: '-64px 0px 0px' }); io.observe(host); // the page header covers the first 64px
   resize();
   loadItems().then(start).catch(() => dead || make('p', 'globe3d__error', options.text().failed));
 
   const relabel = () => {
     const w = options.text(), z = zoomBox.children;
-    host.setAttribute('aria-label', w.label); z[0].setAttribute('aria-label', w.zoomIn); z[1].setAttribute('aria-label', w.zoomOut);
+    host.setAttribute('aria-label', w.label); z[0].setAttribute('aria-label', w.zoomIn); z[1].setAttribute('aria-label', w.zoomOut); z[2].setAttribute('aria-label', w.glow); z[2].title = w.glow ?? '';
     repaint(true);
   };
   relabel();
@@ -455,6 +489,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     resize, getGeo,
     setAutoSpin(flag) { auto = Boolean(flag); rest = 0; tick = performance.now(); queue(); },
     getAutoSpin() { return auto; },
+    pause(flag) { still = Boolean(flag); tick = performance.now(); queue(); shine(); },
+    setGlow, getGlow() { return Boolean(glow && glowOn); },
     destroy() { dead = true; auto = false; off.abort(); ro.disconnect(); io.disconnect(); host.replaceChildren(); }
   };
 }
