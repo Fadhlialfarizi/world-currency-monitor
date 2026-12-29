@@ -11,7 +11,7 @@
  */
 import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=13';
 import earcut from '../vendor/earcut.js';
-import { createGlow } from './glow.js?v=2';
+import { createGlow } from './glow.js?v=3';
 
 const RAD = Math.PI / 180;
 const CAM = 6;        // camera distance in globe radii
