@@ -21,9 +21,9 @@ import {
   resolveActiveModelView,
   convertDetailToBase,
   invertDetailQuote
-} from './data.js?v=11';
-import { createEditorialGlobe } from './globe.js?v=29';
-import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=18';
+} from './data.js?v=12';
+import { createEditorialGlobe } from './globe.js?v=30';
+import { createForecastChart, createControlChart, createComparisonChart, createCoverageChart, exportChartPng } from './charts.js?v=19';
 import {
   el,
   renderKpisAndBriefing,
@@ -36,7 +36,7 @@ import {
   renderSimulator,
   renderTables,
   renderComparisonUI
-} from './ui.js?v=30';
+} from './ui.js?v=31';
 import { icon } from './icons.js';
 
 const state = {
@@ -444,9 +444,9 @@ function updateGlobeHud(code, pauseSpin = false, zoomIn = false) {
   }
 }
 
-function renderActiveCurrencyView() {
+function renderActiveCurrencyView(converted) {
   if (!state.rawDetail) return;
-  const converted = convertDetailToBase(state.rawDetail, state.baseCurrency, state.baseDetail);
+  converted ??= convertDetailToBase(state.rawDetail, state.baseCurrency, state.baseDetail);
   const d = state.invertQuote ? invertDetailQuote(converted.detail) : converted.detail;
   state.currentDetail = d;
 
@@ -547,58 +547,66 @@ function toggleWatchlist(code) {
   }
 }
 
+let retryDetailLoad;
+let baseRequest = 0, currencyRequest = 0, comparisonRequest = 0;
+
 async function setBaseCurrency(baseCode) {
-  state.baseCurrency = baseCode;
-  document.querySelectorAll('.base-btn').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.baseCode === baseCode));
-  });
-  if (baseCode === 'USD') {
-    state.baseDetail = null;
-    state.baseScale = 1;
-  } else {
-    try {
-      const bd = await fetchCurrencyDetail(baseCode);
-      state.baseDetail = bd;
-      state.baseScale = 1 / (Number(bd.spot) || 1);
-    } catch (_) {
-      state.baseDetail = null;
-      state.baseScale = 1;
-      state.baseCurrency = 'USD';
-    }
+  const request = ++baseRequest;
+  try {
+    const base = baseCode === 'USD' ? null : await fetchCurrencyDetail(baseCode);
+    if (request !== baseRequest) return;
+    const converted = state.rawDetail && convertDetailToBase(state.rawDetail, baseCode, base);
+    state.baseCurrency = baseCode;
+    state.baseDetail = base;
+    state.baseScale = converted?.scale ?? (base ? 1 / base.spot : 1);
+    document.querySelectorAll('.base-btn').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.baseCode === baseCode));
+    });
+    el('detail-error-banner').classList.add('is-hidden');
+    renderExplorerList(state);
+    renderActiveCurrencyView(converted);
+    refreshComparison();
+  } catch (error) {
+    if (request !== baseRequest) return;
+    retryDetailLoad = () => setBaseCurrency(baseCode);
+    el('detail-error-msg').textContent = 'Could not load ' + baseCode + '. Select the base again to retry.';
+    el('detail-error-banner').classList.remove('is-hidden');
   }
-  renderExplorerList(state);
-  renderActiveCurrencyView();
-  refreshComparison();
 }
 
 async function selectCurrency(code, openExplorer = false, pauseSpin = false, zoomIn = true) {
-  state.selectedCode = code;
-  if (!state.renderedCount) renderExplorerList(state);
-  else syncExplorerSelection(code);
-  renderOverviewMovers(state.enriched, code);
-  if (window.location.hash !== `#${code}`) {
-    history.replaceState(null, '', `#${code}`);
-  }
-  document.querySelectorAll('.hero-coin').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.quickCode === code));
-  });
-  updateGlobeHud(code, pauseSpin, zoomIn);
-
+  const request = ++currencyRequest;
   const errBox = el('detail-error-banner');
   if (errBox) errBox.classList.add('is-hidden');
 
   try {
     const detail = await fetchCurrencyDetail(code);
+    if (request !== currencyRequest) return;
+    await yieldFrame();
+    if (request !== currencyRequest) return;
+    const converted = convertDetailToBase(detail, state.baseCurrency, state.baseDetail);
+    state.selectedCode = code;
+    if (!state.renderedCount) renderExplorerList(state);
+    else syncExplorerSelection(code);
+    renderOverviewMovers(state.enriched, code);
+    if (window.location.hash !== `#${code}`) {
+      history.replaceState(null, '', `#${code}`);
+    }
+    document.querySelectorAll('.hero-coin').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.quickCode === code));
+    });
+    updateGlobeHud(code, pauseSpin, zoomIn);
     state.rawDetail = detail;
     if (!state.modelCombineMode) {
       state.selectedModels = [detail.recommended_model || 'arima'];
     }
-    await yieldFrame();
-    renderActiveCurrencyView();
+    renderActiveCurrencyView(converted);
     if (openExplorer && state.activePage !== 'explorer') {
       switchPage('explorer');
     }
   } catch (err) {
+    if (request !== currencyRequest) return;
+    retryDetailLoad = () => selectCurrency(code, openExplorer, pauseSpin, zoomIn);
     console.error('Failed to load currency detail:', err);
     if (errBox) {
       errBox.classList.remove('is-hidden');
@@ -608,11 +616,13 @@ async function selectCurrency(code, openExplorer = false, pauseSpin = false, zoo
 }
 
 async function refreshComparison() {
+  const request = ++comparisonRequest;
   if (!state.enriched.length || !state.cmpChart) return;
   const validCodes = state.compareCodes.filter((cd) => state.enriched.some((c) => c.code === cd));
   if (!validCodes.length) return;
   try {
     const details = await Promise.all(validCodes.map((cd) => fetchCurrencyDetail(cd)));
+    if (request !== comparisonRequest) return;
     const convertedList = details.map((raw) => {
       const conv = convertDetailToBase(raw, state.baseCurrency, state.baseDetail).detail;
       const geo = getGeoInfo(conv.code);
@@ -629,7 +639,7 @@ async function refreshComparison() {
       state.compareWindow
     );
   } catch (err) {
-    console.error('Comparison load error:', err);
+    if (request === comparisonRequest) console.error('Comparison load error:', err);
   }
 }
 
@@ -1082,7 +1092,7 @@ function wireEvents() {
     const rows = [
       `day,date,model,base,projected_rate,lo80,hi80,lo95,hi95,baseline`,
       ...d.forecast.dates.map((dt, i) => [
-        i + 1, dt, `"${av ? av.shortLabel : d.model.label}"`, state.baseCurrency,
+        i + 1, dt, `"${av ? av.shortLabel : d.model.label}"`, d.inverted ? d.code : state.baseCurrency,
         fc.point[i], fc.lo80[i], fc.hi80[i], fc.lo95[i], fc.hi95[i], d.forecast.rw_drift[i]
       ].join(','))
     ];
@@ -1097,7 +1107,7 @@ function wireEvents() {
   const retryGlobal = el('retry-global-btn');
   if (retryGlobal) retryGlobal.addEventListener('click', () => loadAll());
   const retryDetail = el('retry-detail-btn');
-  if (retryDetail) retryDetail.addEventListener('click', () => selectCurrency(state.selectedCode, false, false));
+  if (retryDetail) retryDetail.addEventListener('click', () => retryDetailLoad?.());
 }
 
 function wireScrollReveal() {

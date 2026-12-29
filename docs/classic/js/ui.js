@@ -6,6 +6,8 @@
 
 import {
   BASE_CURRENCIES,
+  changePct,
+  weakening,
   MODEL_ORDER,
   fmtNum,
   fmtPct,
@@ -15,8 +17,8 @@ import {
   buildNarratives,
   describeDriver,
   resolveActiveModelView
-} from './data.js?v=11';
-import { renderSparklineSvg, COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=10';
+} from './data.js?v=12';
+import { renderSparklineSvg, COMPARE_PALETTE, COMPARE_PALETTE_DARK } from './charts.js?v=19';
 
 export const el = (id) => document.getElementById(id);
 
@@ -303,6 +305,19 @@ export function renderExplorerList(state) {
     return true;
   });
 
+  // Use the same base as the spot column, without fetching all currency histories.
+  const base = state.baseDetail;
+  if (base) {
+    const baseGrowth = base.forecast.point.at(-1) / base.spot;
+    const baseDay = 1 + base.chg_1d_pct / 100;
+    for (const [i, c] of list.entries()) {
+      list[i] = {
+        ...c,
+        fc_30d_delta_pct: c.code === base.code ? 0 : (c.fc_30d_point / c.spot / baseGrowth - 1) * 100,
+        chg_1d_pct: ((1 + c.chg_1d_pct / 100) / baseDay - 1) * 100
+      };
+    }
+  }
   list.sort((a, b) => {
     if (state.sort === 'severity') {
       const sr = severityRank(b) - severityRank(a);
@@ -373,7 +388,7 @@ export function renderModelStudio(d, state, activeView) {
 
   if (d.regime === 'pegged' || !d.models) {
     chipsEl.innerHTML = `<span class="micro-tag">■ Fixed / Pegged Rate — Multi-model forecasting bypassed</span>`;
-    sumEl.innerHTML = `<span>Spot rate stays anchored near <strong>${fmtNum(d.spot, d.digits)} ${d.code}</strong> per 1 ${state.baseCurrency}.</span>`;
+    sumEl.innerHTML = `<span>Spot rate stays anchored near <strong>${fmtNum(d.spot, d.digits)} ${d.inverted ? state.baseCurrency : d.code}</strong> per 1 ${d.inverted ? d.code : state.baseCurrency}.</span>`;
     return;
   }
 
@@ -463,7 +478,8 @@ export function renderSpotlight(d, geo, state, activeView) {
   el('sel-spot').textContent = fmtNum(d.spot, d.digits);
   const chgEl = el('sel-chg');
   chgEl.textContent = `1d: ${fmtPct(d.chg_1d_pct)} · 1m: ${fmtPct(d.chg_30d_pct)}`;
-  chgEl.className = `figure-block__sub mono ${d.chg_1d_pct > 0 ? 'delta-pos' : d.chg_1d_pct < 0 ? 'delta-neg' : 'delta-flat'}`;
+  const chgTone = weakening(d, d.chg_1d_pct);
+  chgEl.className = `figure-block__sub mono ${chgTone > 0 ? 'delta-pos' : chgTone < 0 ? 'delta-neg' : 'delta-flat'}`;
 
   const fcPts = activeView ? activeView.fc.point : d.forecast.point;
   const fcEnd = fcPts[fcPts.length - 1];
@@ -471,7 +487,8 @@ export function renderSpotlight(d, geo, state, activeView) {
   el('sel-fc-30d').textContent = fmtNum(fcEnd, d.digits);
   const fcEl = el('sel-fc-delta');
   fcEl.textContent = `${fmtPct(fcDelta)} by ${fmtShortDate(d.forecast.dates[d.forecast.dates.length - 1])}`;
-  fcEl.className = `figure-block__sub mono ${fcDelta > 0.25 ? 'delta-pos' : fcDelta < -0.25 ? 'delta-neg' : 'delta-flat'}`;
+  const fcTone = weakening(d, fcDelta);
+  fcEl.className = `figure-block__sub mono ${fcTone > 0.25 ? 'delta-pos' : fcTone < -0.25 ? 'delta-neg' : 'delta-flat'}`;
 
   const mlEl = el('sel-model-label');
   if (mlEl) mlEl.textContent = activeView ? activeView.label : d.model.label;
@@ -770,7 +787,7 @@ export function renderComparisonUI(compareDetails, state) {
   tbody.innerHTML = compareDetails.map((d, idx) => {
     const sm = statusMeta(d.spc.status, d.regime);
     const vals = d.series.actual;
-    const chg1y = vals.length > 260 ? ((vals[vals.length - 1] - vals[vals.length - 260]) / vals[vals.length - 260]) * 100 : d.chg_30d_pct;
+    const chg1y = changePct(vals, 260);
     const fcEnd = d.forecast.point[d.forecast.point.length - 1];
     const fcDelta = ((fcEnd - d.spot) / d.spot) * 100;
     const volNow = d.series.sigma_pct ? d.series.sigma_pct[d.series.sigma_pct.length - 1] : 0;
@@ -781,7 +798,7 @@ export function renderComparisonUI(compareDetails, state) {
           ${d.country} <span class="code-tag" style="margin-left:4px;">${d.code}</span>
         </td>
         <td class="num cell-strong">${fmtNum(d.spot, Math.min(d.digits, 4))}</td>
-        <td class="num ${chg1y > 0 ? 'delta-pos' : 'delta-neg'}">${fmtPct(chg1y)}</td>
+        <td class="num ${chg1y > 0 ? 'delta-pos' : chg1y < 0 ? 'delta-neg' : 'delta-flat'}">${fmtPct(chg1y)}</td>
         <td class="num ${fcDelta > 0.2 ? 'delta-pos' : fcDelta < -0.2 ? 'delta-neg' : 'delta-flat'}">${fmtPct(fcDelta)}</td>
         <td>${d.model.family}</td>
         <td class="num cell-strong">${d.backtest.selected_mape ?? d.backtest.arima_mape}%</td>

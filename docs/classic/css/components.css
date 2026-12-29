@@ -1419,11 +1419,11 @@ body.is-entering-dashboard .dash-main {
   color: var(--text-secondary);
 }
 
-.calculator-inline { display: flex; align-items: center; gap: 0.48rem; flex-wrap: wrap; flex: none; }
+.calculator-inline { max-width: 100%; display: flex; align-items: center; gap: 0.48rem; flex-wrap: wrap; flex: none; }
 .usd-input-wrap { display: inline-flex; align-items: center; gap: 0.28rem; height: 29px; padding: 0 0.52rem; border-radius: var(--radius-sm); background: var(--bg-input); border: 1px solid var(--border-default); }
 .usd-input { width: 68px; background: transparent; border: none; color: #fff; font-family: var(--font-mono); font-size: 0.75rem; outline: none; }
 .preset-group { display: flex; align-items: center; gap: 0.22rem; }
-.calculator-bar__out { font-size: 0.75rem; color: #fff; font-weight: 500; }
+.calculator-bar__out { overflow-wrap: anywhere; font-size: 0.75rem; color: #fff; font-weight: 500; }
 
 /* Unified Analytical Workspace Card */
 .workspace-stage {
@@ -1713,6 +1713,7 @@ body.is-entering-dashboard .dash-main {
 }
 
 @media (max-width: 720px) {
+  .workspace-tabs { flex-wrap: wrap; }
   .container { padding: 0 var(--space-3); }
   .kpi-strip, .trio-grid, .limitation-grid { grid-template-columns: 1fr; }
   .globe-canvas-wrap { height: 320px; }

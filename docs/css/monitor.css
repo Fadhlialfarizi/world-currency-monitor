@@ -46,6 +46,7 @@ button, input, select { font: inherit; color: inherit; }
 .seg button:last-child { border-radius: 0 12px 12px 0; }
 .seg button[aria-pressed='true'] { background: var(--on); border-color: var(--on); color: var(--on-ink); }
 .pick { padding-right: 8px; max-width: 100%; }
+label.note { min-width: 0; max-width: 100%; }
 
 .top { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--rule); }
 .top__in { max-width: 1400px; margin: 0 auto; padding: 8px clamp(16px, 3vw, 40px); display: flex; align-items: center; gap: 10px 20px; }

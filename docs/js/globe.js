@@ -8,7 +8,7 @@
  * (MIT, (c) 2026 Gregorius Adiyatma Pradana, Febrianggi Caesar Immanuel;
  * see vendor/LICENSE-world-salary-map.txt).
  */
-import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=12';
+import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=13';
 import earcut from '../vendor/earcut.js';
 
 const RAD = Math.PI / 180;
