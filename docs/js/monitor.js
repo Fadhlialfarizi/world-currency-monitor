@@ -1,0 +1,420 @@
+/**
+ * World Currency Monitor page. Plain modules, no framework.
+ * L(en, id) holds every visible sentence in both languages, side by side.
+ */
+import {
+  CURRENCY_GEO, BASE_CURRENCIES, fetchSummary, fetchCurrencyDetail, fetchAuditLog, fetchGlobalFactors, fetchCvSummary,
+  convertDetailToBase, invertDetailQuote, loadWatchlist, saveWatchlist
+} from './data.js?v=12';
+import { createEditorialGlobe } from './globe.js?v=32';
+import { controlPlot, rangePlot, comparePlot, HUES } from './plots.js?v=1';
+
+const $ = (id) => document.getElementById(id);
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const has = (v) => typeof v === 'number' && Number.isFinite(v);
+
+const S = {
+  lang: store('wcm-lang') ?? (navigator.language?.toLowerCase().startsWith('id') ? 'id' : 'en'),
+  code: null, base: 'USD', flip: false, chart: 'move', span: 180, model: null, bands: 'standard', amount: 1000,
+  compare: ['IDR', 'MYR', 'SGD', 'THB'], compareSpan: 180, sort: 'unusual', query: '', region: '', only: 'all', map: 'all', stars: loadWatchlist(),
+  sum: null, by: new Map(), detail: null, baseDetail: null, audit: null, factors: null, cv: null, open: new Set()
+};
+const L = (en, id) => (S.lang === 'id' ? id : en);
+
+/* ---------- Words and numbers ---------- */
+const loc = () => (S.lang === 'id' ? 'id-ID' : 'en-US');
+const num = (v, d = 2) => (has(v) ? v.toLocaleString(loc(), { minimumFractionDigits: Math.min(d, 6), maximumFractionDigits: d }) : '–');
+const rate = (v) => num(v, v === 0 || v >= 1000 ? 0 : v >= 10 ? 2 : v >= 0.1 ? 4 : 6);
+const pct = (v, d = 2) => { if (!has(v)) return '–'; const s = num(Math.abs(v), d); return `${/[1-9]/.test(s) ? (v > 0 ? '+' : '−') : ''}${s}%`; };
+const date = (iso, o = { day: 'numeric', month: 'short', year: 'numeric' }) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString(loc(), { ...o, timeZone: 'UTC' }) : '');
+const tickDate = (iso) => date(iso, { day: 'numeric', month: 'short' });
+const names = {};
+function currencyName(code) {
+  names[S.lang] ??= new Intl.DisplayNames([S.lang], { type: 'currency' });
+  const n = names[S.lang].of(code).replace('—', '–');
+  return n === code ? S.by.get(code)?.name ?? code : n;
+}
+const place = (code) => CURRENCY_GEO[code]?.[3] ?? code;
+const REGIONS = { 'Southeast Asia': 'Asia Tenggara', 'East & South Asia': 'Asia Timur dan Selatan', Europe: 'Eropa', 'North & Central America': 'Amerika Utara dan Tengah', 'South America': 'Amerika Selatan', 'Middle East': 'Timur Tengah', Africa: 'Afrika', Oceania: 'Oseania' };
+const tone = (v) => (v > 0 ? 'weak' : v < 0 ? 'strong' : '');
+const out = (c) => ['Action (±3σ)', 'Warning (±2σ)'].includes(c.spc_status);
+
+function status(c) {
+  if (c.regime === 'pegged') return L('Fixed rate', 'Kurs tetap');
+  if (c.spc_status === 'Action (±3σ)') return L('Far outside its limits', 'Jauh di luar batas');
+  if (c.spc_status === 'Warning (±2σ)') return L('Outside its limits', 'Di luar batas');
+  if (c.spc_status === 'Watch (5d)') return L('Within limits, recent signal', 'Dalam batas, ada sinyal baru-baru ini');
+  return L('Within its limits', 'Dalam batas');
+}
+/** One plain sentence: what the currency did today and whether that is unusual. */
+function headline(c) {
+  const n = currencyName(c.code);
+  if (c.regime === 'pegged') return L(`${n} is held at a fixed rate`, `${n} dijaga pada kurs tetap`);
+  const m = c.chg_1d_pct, size = num(Math.abs(m), 2);
+  const did = Math.abs(m) < 0.005 ? L('barely moved', 'hampir tidak bergerak')
+    : m > 0 ? L(`weakened ${size}%`, `melemah ${size}%`) : L(`strengthened ${size}%`, `menguat ${size}%`);
+  return out(c)
+    ? L(`${n} ${did}, an unusual move for it`, `${n} ${did}, gerakan yang tidak biasa`)
+    : L(`${n} ${did}, a normal day for it`, `${n} ${did}, masih gerakan yang biasa`);
+}
+
+const WORDS = {
+  overview: () => L('Overview', 'Ringkasan'), explorer: () => L('Explorer', 'Jelajah'), compare: () => L('Compare', 'Bandingkan'), method: () => L('Methodology', 'Metodologi'),
+  title: () => L('Global Currency Pulse', 'Denyut Mata Uang Dunia'), intro: () => L('150 currencies against the US dollar, each compared with its own normal range every day.', '150 mata uang terhadap dolar AS. Tiap mata uang dibandingkan dengan rentang normalnya sendiri setiap hari.'),
+  skip: () => L('Skip to the currency sheet', 'Langsung ke lembar mata uang'),
+  map: () => L('World map of today\'s moves', 'Peta dunia gerakan hari ini'),
+  whole: () => L('Whole move', 'Gerakan total'), countryPart: () => L('Country part', 'Bagian negara'), loading: () => L('Loading…', 'Memuat…')
+};
+const MODELS = () => ({
+  combined: L('Weighted volatility models', 'Gabungan model volatilitas berbobot'), naive: L('Naive (last rate)', 'Naive (kurs terakhir)'), arima: 'ARIMA', garch: 'ARIMA + GARCH-t', gjr_garch: 'ARIMA + GJR-GARCH-t',
+  ets: L('Exponential smoothing (ETS)', 'Exponential smoothing (ETS)'), theta: 'Theta', kfas: L('Local level (state space)', 'Local level (state space)'), ensemble: L('Equal-weight ensemble', 'Ensemble bobot sama')
+});
+const POOL = () => ({ const: L('Constant', 'Konstan'), ewma: 'EWMA', har: 'HAR', garch: 'GARCH-t', gjr: 'GJR-GARCH-t', figarch: 'FIGARCH-t' });
+const seg = (name, options, value, label) => `<div class="seg" role="group" aria-label="${label}">${options.map(([v, t]) => `<button type="button" data-set="${name}" data-value="${v}" aria-pressed="${String(v) === String(value)}">${t}</button>`).join('')}</div>`;
+const pick = (name, options, value, label) => `<label class="note">${label} <select class="pick" data-pick="${name}">${options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+
+/* ---------- Top of the page ---------- */
+function renderChrome() {
+  document.documentElement.lang = S.lang;
+  document.querySelectorAll('[data-t]').forEach((e) => { e.textContent = WORDS[e.dataset.t](); });
+  document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.lang === S.lang));
+  $('lang').setAttribute('aria-label', L('Language', 'Bahasa'));
+  $('map-mode').setAttribute('aria-label', L('What the map shows', 'Isi peta'));
+  const dark = document.documentElement.dataset.theme !== 'light';
+  $('theme').textContent = dark ? L('Light', 'Terang') : L('Dark', 'Gelap');
+  $('theme').setAttribute('aria-label', dark ? L('Use the light theme', 'Pakai tema terang') : L('Use the dark theme', 'Pakai tema gelap'));
+  document.querySelector('meta[name=theme-color]').content = dark ? '#07070d' : '#f5f2f8';
+  $('pages').setAttribute('aria-label', L('Sections', 'Bagian halaman'));
+  $('map-filter').innerHTML = seg('map', [['all', L('All', 'Semua')], ['safe', L('Within limits', 'Dalam batas')], ['orange', L('Outside', 'Di luar')], ['red', L('Far outside', 'Jauh di luar')], ['pegged', L('Fixed', 'Kurs tetap')]], S.map, L('Show on the map', 'Tampilkan di peta'));
+  $('foot').innerHTML = `<a href="classic/">${L('Classic view', 'Tampilan klasik')}</a><a href="https://github.com/Fadhlialfarizi/world-currency-monitor">${L('Code and data', 'Kode dan data')}</a><a href="https://fadhlialfarizi.github.io">Muhamad Fadhli Alfarizi</a><span style="align-self:center">${L('A statistical tool, not investment advice.', 'Alat statistik, bukan saran investasi.')}</span>`;
+}
+
+function renderDay() {
+  const m = S.sum.meta, act = S.sum.currencies.filter((c) => c.regime === 'active');
+  const o = act.filter(out), t = m.typical_2s_alerts, age = (Date.now() - Date.parse(m.updated_at_utc)) / 864e5;
+  const usual = has(t?.high) ? L(` On most days it is ${t.low} to ${t.high}.`, ` Biasanya ${t.low} sampai ${t.high} per hari.`) : '';
+  const old = age > 4 ? ` <strong class="weak">${L(`The data are ${Math.floor(age)} days old.`, `Data ini sudah berumur ${Math.floor(age)} hari.`)}</strong>` : '';
+  $('day').innerHTML = `<h3>${L('Today', 'Hari ini')}</h3><p style="margin-top:6px">${date(m.history_end, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. ${L(`<strong>${o.length} of ${act.length}</strong> floating currencies moved outside their own limits.`, `<strong>${o.length} dari ${act.length}</strong> mata uang mengambang bergerak di luar batasnya sendiri.`)}${usual}${old}</p>`;
+  const mood = { Calm: L('Calm', 'Tenang'), Elevated: L('Elevated', 'Meningkat'), 'Systemic Stress': L('Stressed', 'Tertekan') }[m.global_stress_status] ?? m.global_stress_status;
+  const kpi = [
+    [L('Currencies tracked', 'Mata uang dipantau'), m.total_currencies, L(`${act.length} floating, ${m.pegged_currencies} fixed`, `${act.length} mengambang, ${m.pegged_currencies} kurs tetap`)],
+    [L('Outside limits today', 'Di luar batas hari ini'), o.length, L(`${o.filter((c) => c.spc_status === 'Action (±3σ)').length} of them far outside`, `${o.filter((c) => c.spc_status === 'Action (±3σ)').length} di antaranya jauh di luar`)],
+    [L('Market mood', 'Suasana pasar'), mood, L(`The dollar drives ${num(m.global_pc1_var_pct, 0)}% of all moves`, `Dolar mendorong ${num(m.global_pc1_var_pct, 0)}% dari seluruh gerakan`)],
+    [L('Forecast error, 1 day', 'Galat ramalan 1 hari'), `${num(m.median_oos_mape_1d, 2)}%`, has(m.recommended_winners?.naive) ? L(`Last rate recommended for ${m.recommended_winners.naive} currencies`, `Kurs terakhir disarankan untuk ${m.recommended_winners.naive} mata uang`) : L('Median of all currencies', 'Median semua mata uang')]
+  ];
+  $('kpis').innerHTML = kpi.map(([a, b, c]) => `<div class="card"><span>${a}</span><strong>${b}</strong><span>${c}</span></div>`).join('');
+  const top = [...act].sort((a, b) => out(b) - out(a) || Math.abs(b.latest_z) - Math.abs(a.latest_z)).slice(0, 5);
+  $('movers').innerHTML = `<h3>${L('Most unusual moves', 'Gerakan paling tidak biasa')}</h3><ul>${top.map((c) => `<li><button type="button" data-code="${c.code}"><span>${esc(currencyName(c.code))}</span><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span><span class="${out(c) ? '' : 'mute'}">${num(Math.abs(c.latest_z), 1)} ${L('SD', 'SB')}</span></button></li>`).join('')}</ul>
+    <p class="note" style="margin-top:8px">${L('SD: how many of its own standard deviations the currency moved, after its model.', 'SB: berapa simpangan baku gerakannya menurut model mata uang itu sendiri.')}</p>`;
+}
+
+/* ---------- Currency sheet ---------- */
+const withCombined = (d) => (d?.forecast.combined?.point ? { ...d, models: { ...d.models, combined: { id: 'combined', fc: d.forecast.combined } } } : d);
+function view() {
+  const v = convertDetailToBase(withCombined(S.detail), S.base, withCombined(S.baseDetail)).detail;
+  return S.flip ? invertDetailQuote(v) : v;
+}
+function modelIds(d) { return Object.keys(MODELS()).filter((id) => Array.isArray(d.models[id]?.fc?.point) && d.models[id].available !== false); }
+function activeModel(d) {
+  const ids = modelIds(d);
+  return ids.includes(S.model) ? S.model : ids.includes('combined') ? 'combined' : ids.includes(d.recommended_model) ? d.recommended_model : ids[0];
+}
+
+function gauge(c, d) {
+  const w = d.spc.fattail_warn, z = d.spc.latest_z, max = Math.max(w * 1.6, Math.min(Math.abs(z) * 1.1, w * 3));
+  const X = (v) => `${(50 + (v / max) * 49).toFixed(2)}%`, bar = (v, y1, y2, col, sw) => `<line x1="${X(v)}" x2="${X(v)}" y1="${y1}" y2="${y2}" stroke="var(${col})" stroke-width="${sw}"/>`;
+  const past = d.series.z_scores.slice(-21, -1).map((v) => `<circle cx="${X(Math.max(-max, Math.min(max, v)))}" cy="36" r="4" fill="var(--mute)" opacity=".45"/>`).join('');
+  const word = (v, t) => `<text x="${X(v)}" y="78" text-anchor="middle">${t}</text>`;
+  return `<svg class="gauge" role="img" aria-label="${L(`Today ${num(z, 1)} standard deviations, limits plus and minus ${num(w, 1)}`, `Hari ini ${num(z, 1)} simpangan baku, batas plus minus ${num(w, 1)}`)}"><rect x="${X(-w)}" y="24" width="${((w / max) * 98).toFixed(2)}%" height="24" fill="var(--soft)"/><line x1="1%" x2="99%" y1="36" y2="36" stroke="var(--rule)"/>${bar(0, 18, 54, '--centre', 2)}${bar(-w, 18, 54, '--ink', 2)}${bar(w, 18, 54, '--ink', 2)}${past}${bar(Math.max(-max, Math.min(max, z)), 10, 62, out(c) ? (z > 0 ? '--weak' : '--strong') : '--ink', 7)}${word(-w, L('Lower limit', 'Batas bawah'))}${word(0, L('Expected', 'Perkiraan'))}${word(w, L('Upper limit', 'Batas atas'))}</svg>`;
+}
+
+function factorBlock(d) {
+  const f = d.factor;
+  if (!has(f?.today?.dollar)) return '';
+  const { dollar, country, verdict } = f.today, max = Math.max(2, Math.abs(dollar), Math.abs(country));
+  const n = currencyName(d.code);
+  const say = {
+    normal: L(`Nothing unusual in either part. The dollar usually explains ${num(f.r2_pct, 0)}% of this currency's daily variation.`, `Tidak ada yang tidak biasa di kedua bagian. Biasanya dolar menjelaskan ${num(f.r2_pct, 0)}% variasi harian mata uang ini.`),
+    dollar: L(`Mostly the dollar: other currencies moved the same way.`, `Sebagian besar karena dolar: mata uang lain bergerak ke arah yang sama.`),
+    country: L(`Mostly something specific to ${place(d.code)}: other currencies did not move like this.`, `Sebagian besar karena faktor ${place(d.code)} sendiri: mata uang lain tidak bergerak seperti ini.`),
+    both: L('The dollar and the country both pushed.', 'Dolar dan faktor negaranya sama-sama mendorong.')
+  }[verdict];
+  const bar = (name, v) => `<span>${name}</span><svg viewBox="-100 0 200 18" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0V18" stroke="var(--centre)" stroke-width=".8"/><rect x="${Math.min(0, (v / max) * 96)}" y="4" width="${Math.abs((v / max) * 96)}" height="10" fill="var(${v > 0 ? '--weak' : '--strong'})"/></svg><span class="num">${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v), 1)} ${L('SD', 'SB')}</span>`;
+  return `<section><h2>${L('The dollar, or the country?', 'Karena dolar, atau karena negaranya?')}</h2><p style="margin-top:6px">${say}</p><div class="parts">${bar(L('Dollar part', 'Bagian dolar'), dollar)}${bar(L('Country part', 'Bagian negara'), country)}</div></section>`;
+}
+
+const CHARTS = () => [['move', L('Daily move', 'Gerakan harian')], ['country', L('Country part', 'Bagian negara')], ['cusum', 'CUSUM'], ['ewma', 'EWMA'], ['aewma', L('Adaptive EWMA', 'EWMA adaptif')], ['vol', L('Volatility', 'Volatilitas')]];
+const EXPLAIN = {
+  move: () => L('Each point is one day\'s surprise: the move the model did not expect, in standard deviations. Points outside the dashed limits are signals.', 'Tiap titik adalah kejutan satu hari: gerakan yang tidak diperkirakan model, dalam simpangan baku. Titik di luar garis putus-putus adalah sinyal.'),
+  country: () => L('The same surprise after taking out what other currencies did that day.', 'Kejutan yang sama setelah gerakan mata uang lain di hari itu dikeluarkan.'),
+  cusum: () => L('Adds up small surprises in the same direction. It finds slow shifts that no single day shows.', 'Menjumlahkan kejutan kecil yang searah. Pergeseran pelan terlihat di sini walau tidak ada satu hari pun yang menonjol.'),
+  ewma: () => L('A moving average of the surprises that gives recent days more weight.', 'Rata-rata bergerak dari kejutan, dengan bobot lebih besar untuk hari-hari terakhir.'),
+  aewma: () => L('EWMA that reacts faster when a surprise is large.', 'EWMA yang bereaksi lebih cepat saat kejutannya besar.'),
+  vol: () => L('How much the currency moves on a typical day, estimated from recent days.', 'Seberapa besar mata uang ini biasanya bergerak dalam sehari, ditaksir dari hari-hari terakhir.')
+};
+
+function drawControl(d) {
+  const host = $('control');
+  if (!host) return;
+  const n = d.series.dates.length, from = S.span ? Math.max(0, n - S.span) : 0, cut = (a) => a.slice(from), dates = cut(d.series.dates);
+  const p1 = d.series.dates.indexOf(d.spc.phase1_fit_end ?? d.spc.phase1_end_date) - from;
+  const shared = { dates, fmtDate: tickDate, fmt: (v) => num(v, Math.abs(v) % 1 ? 1 : 0), split: p1, splitLabel: L('Monitoring starts', 'Mulai dipantau'), label: `${currencyName(d.code)}: ${CHARTS().find(([k]) => k === S.chart)[1]}` };
+  if (S.chart === 'vol') { // no limits here, so a plain line
+    const v = cut(d.series.sigma_pct);
+    comparePlot(host, { ...shared, series: [{ code: '%', values: v }], fmt: (x) => num(x, 2), height: 300, tip: (i) => `<strong>${date(dates[i])}</strong><br>${num(v[i], 2)}%` });
+    return;
+  }
+  const one = { move: [d.series.z_scores, d.spc.fattail_warn, d.spc.fattail_crit], country: [d.factor?.country_z, d.factor?.country_warn, d.factor?.country_crit], ewma: [d.series.ewma, d.spc.ewma_ucl, 99], aewma: [d.series.aewma, d.spc.aewma_ucl, 99], cusum: [d.series.cusum_pos, d.spc.cusum_h, 99] }[S.chart];
+  const v = cut(one[0]), low = S.chart === 'cusum' ? cut(d.series.cusum_neg) : null;
+  controlPlot(host, {
+    ...shared, values: v, warn: one[1], crit: one[2], second: low, limitLabel: `${L('Limit', 'Batas')} ${num(one[1], 1)}`,
+    tip: (i) => `<strong>${date(dates[i])}</strong><br>${S.chart === 'cusum' ? `${L('Weaker', 'Melemah')} ${num(v[i], 1)}<br>${L('Stronger', 'Menguat')} ${num(Math.abs(low[i]), 1)}` : `${num(v[i], 2)} ${L('SD', 'SB')}`}`
+  });
+}
+function bandsOf(d, id) {
+  const fc = d.models[id].fc, cal = d.forecast.conformal;
+  return S.bands === 'calibrated' && id === d.recommended_model && cal?.point ? { ...cal, point: fc.point } : fc;
+}
+function drawRange(d) {
+  const host = $('range');
+  if (!host) return;
+  const id = activeModel(d), fc = bandsOf(d, id), past = d.series.actual.slice(-(S.span || 523)), dates = d.series.dates.slice(-past.length).concat(d.forecast.dates);
+  rangePlot(host, {
+    dates, past, fc, fmtDate: tickDate, fmt: rate, label: `${currencyName(d.code)}: ${L('rate and 30-day range', 'kurs dan rentang 30 hari')}`,
+    tip: (i) => { const k = i - past.length; return k < 0 ? `<strong>${date(dates[i])}</strong><br>${rate(past[i])}` : `<strong>${date(dates[i])}</strong><br>95%: ${rate(fc.lo95[k])} – ${rate(fc.hi95[k])}<br>80%: ${rate(fc.lo80[k])} – ${rate(fc.hi80[k])}`; }
+  });
+}
+
+const fold = (id, title, body) => (body ? `<details data-fold="${id}"${S.open.has(id) ? ' open' : ''}><summary>${title}</summary><div>${body}</div></details>` : '');
+const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(([t, n]) => `<th scope="col"${n ? ' class="num"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+const td = (v, n = true) => `<td${n ? ' class="num"' : ''}>${v}</td>`;
+
+function weightsBlock(d) {
+  const w = d.vol_weights;
+  if (!w?.weights) return '';
+  const name = POOL(), top = Math.max(...Object.values(w.weights));
+  const q = w.qlike, how = w.method === 'xgboost' ? L('XGBoost weights', 'bobot XGBoost') : L('weights from past errors', 'bobot dari galat masa lalu');
+  return `<p>${L(`Six models estimate how much this currency will move. In use: <strong>${how}</strong>, trained on data up to ${date(w.trained_on)}.`, `Enam model menaksir seberapa besar mata uang ini akan bergerak. Yang dipakai: <strong>${how}</strong>, dilatih dengan data sampai ${date(w.trained_on)}.`)}</p>
+    <div class="weights">${Object.entries(w.weights).map(([k, v]) => `<span>${name[k]}</span><i style="width:${(v / top) * 100}%"></i><span class="num">${num(v * 100, 0)}%</span>`).join('')}</div>
+    ${q ? `<p class="note">${L(`Every week both ways of weighting are scored on days they have not seen, and XGBoost is used only when it wins. Last score (lower is better): XGBoost ${num(q.xgboost, 4)}, past errors ${num(q.past_loss, 4)}, equal weights ${num(q.equal, 4)}, GARCH-t alone ${num(q.garch, 4)}.`, `Setiap minggu kedua cara pembobotan dinilai pada hari yang belum pernah dilihatnya, dan XGBoost dipakai hanya kalau menang. Nilai terakhir (makin kecil makin baik): XGBoost ${num(q.xgboost, 4)}, galat masa lalu ${num(q.past_loss, 4)}, bobot sama rata ${num(q.equal, 4)}, GARCH-t sendirian ${num(q.garch, 4)}.`)}</p>` : ''}`;
+}
+function modelsBlock(d) {
+  const rows = modelIds(d).filter((id) => id !== 'combined').map((id) => {
+    const m = d.models[id], dm = d.backtest.cv_metrics?.[id], win = dm && (dm.dm_sig_h1 || dm.dm_sig_h5);
+    return `<tr class="${id === d.recommended_model ? 'is-on' : ''}">${td(`${MODELS()[id]}${id === d.recommended_model ? ` <strong>${L('(recommended)', '(disarankan)')}</strong>` : ''}`, false)}${td(`${num(m.mape_1d, 3)}%`)}${td(`${num(m.mape_30d, 2)}%`)}${td(has(m.cov_95) ? `${num(m.cov_95, 0)}%` : '–')}${td(id === 'naive' ? L('Yardstick', 'Pembanding') : win ? L('Better', 'Lebih baik') : L('No clear gain', 'Tidak jelas lebih baik'), false)}</tr>`;
+  });
+  return `${table([[L('Model', 'Model')], [L('Error, 1 day', 'Galat 1 hari'), 1], [L('Error, 30 days', 'Galat 30 hari'), 1], [L('Inside the 95% range', 'Masuk rentang 95%'), 1], [L('Against the last rate', 'Terhadap kurs terakhir')]], rows)}
+    <p class="note" style="margin-top:10px">${L(`Scored on ${d.backtest.n_origins ?? '–'} past starting days. When no model clearly beats the last rate, the last rate is recommended.`, `Dinilai dari ${d.backtest.n_origins ?? '–'} titik awal di masa lalu. Kalau tidak ada model yang jelas mengalahkan kurs terakhir, kurs terakhir yang disarankan.`)}</p>`;
+}
+const signalsBlock = (d) => (d.spc.events?.length ? table([[L('Date', 'Tanggal')], [L('Change', 'Perubahan'), 1], [L('Surprise', 'Kejutan'), 1], [L('Signal', 'Sinyal')]], d.spc.events.map((e) => `<tr>${td(date(e.date), false)}${td(`<span class="${tone(e.chg_1d_pct)}">${pct(e.chg_1d_pct)}</span>`)}${td(`${num(e.z_score, 1)} ${L('SD', 'SB')}`)}${td(e.severity.startsWith('Action') ? L('Far outside', 'Jauh di luar') : L('Outside', 'Di luar'), false)}</tr>`)) : `<p>${L('No signals in this window.', 'Tidak ada sinyal di rentang ini.')}</p>`);
+function auditBlock(d) {
+  const r = (S.audit?.records ?? []).filter((x) => x.code === d.code);
+  if (!r.length) return '';
+  return table([[L('Forecast made', 'Dibuat')], [L('Model', 'Model')], [L('Forecast, 5 days', 'Ramalan 5 hari'), 1], [L('Actual', 'Aktual'), 1], [L('Error', 'Galat'), 1], [L('Error of the last rate', 'Galat kurs terakhir'), 1]], r.map((x) => `<tr>${td(date(x.origin_date), false)}${td(esc(x.model), false)}${td(rate(x.fc_5d))}${td(has(x.actual_5d) ? rate(x.actual_5d) : L(`due ${tickDate(x.target_5d)}`, `jatuh ${tickDate(x.target_5d)}`))}${td(has(x.ape_5d) ? `${num(x.ape_5d, 2)}%` : '–')}${td(has(x.naive_ape_5d) ? `${num(x.naive_ape_5d, 2)}%` : '–')}</tr>`));
+}
+function checksBlock(d) {
+  const g = d.diagnostics, p2 = d.spc.phase2_alarms, ok = (b) => (b ? L('Passed', 'Lolos') : L('Not passed', 'Tidak lolos'));
+  const rows = [
+    [L('No pattern left in the residuals (Ljung-Box)', 'Tidak ada pola tersisa di residual (Ljung-Box)'), g.box_ljung_p, g.white_noise_pass],
+    [L('Steady variance after the volatility model (ARCH)', 'Varians stabil setelah model volatilitas (ARCH)'), g.arch_p, g.homoscedastic_pass],
+    [L('Normal or Student-t tails', 'Ekor normal atau Student-t'), g.jb_p, g.normality_pass]
+  ].map(([t, p, b]) => `<tr>${td(t, false)}${td(has(p) ? num(p, 3) : '–')}${td(ok(b), false)}</tr>`);
+  const alarm = p2 ? `<p style="margin-top:12px">${L(`Since monitoring started ${p2.days} trading days ago: ${p2.warn} signals, ${p2.crit} of them far outside. By chance alone about ${num((p2.days * p2.warn_nominal_pct) / 100, 1)} and ${num((p2.days * p2.crit_nominal_pct) / 100, 1)} would be expected.`, `Sejak pemantauan dimulai ${p2.days} hari bursa lalu: ${p2.warn} sinyal, ${p2.crit} di antaranya jauh di luar batas. Kalau hanya kebetulan, perkiraannya sekitar ${num((p2.days * p2.warn_nominal_pct) / 100, 1)} dan ${num((p2.days * p2.crit_nominal_pct) / 100, 1)}.`)}</p>` : '';
+  return `${table([[L('Check', 'Pemeriksaan')], ['p', 1], [L('Result', 'Hasil')]], rows)}<p class="note" style="margin-top:10px">${esc(d.model.label)}</p>${alarm}`;
+}
+
+function renderSheet() {
+  const c = S.by.get(S.code), d = view(), peg = c.regime === 'pegged', base = BASE_CURRENCIES[S.base], star = S.stars.includes(c.code);
+  const self = S.code === S.base, unit = S.flip ? `${S.base} ${L('per 1', 'per 1')} ${c.code}` : `${c.code} ${L('per 1', 'per 1')} ${S.base}`;
+  const id = activeModel(d), fc = bandsOf(d, id), k = fc.lo95.length - 1;
+  const month = S.base === 'USD' && !S.flip ? c.chg_30d_pct : (d.spot / d.series.actual.at(-22) - 1) * 100;
+  const brk = c.regime_change && typeof c.break_date === 'string' ? `<p class="note">${L(`This currency changed its behaviour around ${date(c.break_date)}. Read older days with care.`, `Perilaku mata uang ini berubah sekitar ${date(c.break_date)}. Baca hari-hari sebelumnya dengan hati-hati.`)}</p>` : '';
+  const charts = CHARTS().filter(([x]) => x !== 'country' || Array.isArray(d.factor?.country_z));
+  if (!charts.some(([x]) => x === S.chart)) S.chart = 'move';
+  $('sheet').innerHTML = `
+    <header>
+      <h2 class="verdict">${esc(headline(c))}</h2>
+      <p class="mute" style="margin-top:6px">${esc(place(c.code))} · ${status(c)}</p>
+      <div class="sheet__tools">
+        <button type="button" class="btn" data-star="${c.code}" aria-pressed="${star}">${star ? '★' : '☆'} ${star ? L('Saved', 'Tersimpan') : L('Save', 'Simpan')}</button>
+        <button type="button" class="btn" data-act="link">${L('Copy link', 'Salin tautan')}</button>
+        ${pick('base', Object.keys(BASE_CURRENCIES).map((b) => [b, b]), S.base, L('Priced in', 'Dihitung dalam'))}
+        <button type="button" class="btn" data-act="flip" aria-pressed="${S.flip}">${L('Flip', 'Balik')}</button>
+      </div>
+    </header>
+    <div>
+      <p class="rate"><span><strong>${rate(d.spot)}</strong> ${unit}</span><span>${L('1 month', '1 bulan')} <span class="${tone(S.flip ? -month : month)}">${self ? '–' : pct(month)}</span></span></p>
+      ${brk}
+    </div>
+    ${peg ? `<p>${L('A fixed rate has no daily surprise to monitor, so there are no control limits and no forecast here.', 'Kurs tetap tidak punya kejutan harian untuk dipantau, jadi di sini tidak ada batas kendali dan ramalan.')}</p>` : `
+    <section><h2>${L('Is today unusual?', 'Apakah hari ini tidak biasa?')}</h2><div style="margin-top:10px">${gauge(c, S.detail)}</div>
+      <p class="note">${L('The thick mark is today. Pale dots are the 20 trading days before. Limits are this currency\'s own.', 'Garis tebal adalah hari ini. Titik pucat adalah 20 hari bursa sebelumnya. Batasnya milik mata uang ini sendiri.')}${S.base === 'USD' ? '' : ` ${L('Monitoring is always against the US dollar.', 'Pemantauan selalu terhadap dolar AS.')}`}</p></section>
+    ${factorBlock(S.detail)}
+    <section><div class="row"><h2>${L('Control chart', 'Control chart')}</h2>${seg('span', [[60, L('3 months', '3 bulan')], [180, L('9 months', '9 bulan')], [0, L('2 years', '2 tahun')]], S.span, L('Period', 'Periode'))}</div>
+      ${seg('chart', charts, S.chart, L('Chart type', 'Jenis grafik'))}
+      <div id="control" class="plot" style="margin-top:14px"></div><p class="note">${EXPLAIN[S.chart]()}</p></section>
+    ${self ? '' : `<section><div class="row"><h2>${L('The next 30 trading days', '30 hari bursa ke depan')}</h2>${pick('model', modelIds(d).map((m) => [m, `${MODELS()[m]}${m === d.recommended_model ? ` ${L('(recommended)', '(disarankan)')}` : ''}`]), id, L('Model', 'Model'))}</div>
+      <p>${L(`By ${date(d.forecast.dates[k])} the rate should be between <strong>${rate(fc.lo95[k])}</strong> and <strong>${rate(fc.hi95[k])}</strong>, with 95% confidence.`, `Sampai ${date(d.forecast.dates[k])} kursnya diperkirakan antara <strong>${rate(fc.lo95[k])}</strong> dan <strong>${rate(fc.hi95[k])}</strong>, dengan keyakinan 95%.`)}</p>
+      <div id="range" class="plot" style="margin-top:14px"></div>
+      <div class="row" style="margin-top:12px"><label class="note">${L('Amount in', 'Jumlah dalam')} ${S.flip ? c.code : S.base} <input class="pick" id="amount" type="number" min="0" step="any" inputmode="decimal" value="${S.amount}" style="width:9rem" /></label><p id="amount-out"></p>
+      ${id === d.recommended_model && d.forecast.conformal?.point ? seg('bands', [['standard', L('Model range', 'Rentang model')], ['calibrated', L('Calibrated range', 'Rentang terkalibrasi')]], S.bands, L('Range type', 'Jenis rentang')) : ''}</div></section>`}`}
+    ${peg ? '' : fold('weights', L('How the volatility models are weighted', 'Cara model volatilitas dibobot'), weightsBlock(S.detail)) + fold('models', L('All forecast models and their errors', 'Semua model ramalan dan galatnya'), modelsBlock(S.detail)) + fold('signals', L('Past signals', 'Sinyal sebelumnya'), signalsBlock(S.detail)) + fold('audit', L('Earlier forecasts against what happened', 'Ramalan lama dan kenyataannya'), auditBlock(S.detail)) + fold('checks', L('Model checks', 'Pemeriksaan model'), checksBlock(S.detail))}`;
+  if (!peg) { drawControl(S.detail); drawRange(d); showAmount(); }
+}
+function showAmount() {
+  const d = view(), o = $('amount-out');
+  if (!o) return;
+  const fc = bandsOf(d, activeModel(d)), k = fc.lo95.length - 1, u = S.flip ? S.base : S.code;
+  o.innerHTML = `${L('Today', 'Hari ini')} <strong>${num(S.amount * d.spot, 2)} ${u}</strong>. ${L('In 30 days', '30 hari lagi')} ${num(S.amount * fc.lo95[k], 2)} – ${num(S.amount * fc.hi95[k], 2)} ${u}`;
+}
+
+/** The line above the globe: which currency is selected, with a way to its charts. */
+function renderPicked() {
+  const c = S.by.get(S.code);
+  $('picked').innerHTML = `<strong>${esc(currencyName(c.code))}</strong> <span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span> <a class="btn" href="#explorer" style="margin-left:8px">${L('Open charts', 'Buka grafik')}</a>`;
+}
+
+async function select(code, { scroll = false, push = true } = {}) {
+  if (!S.by.has(code)) return;
+  S.code = code;
+  let d, b;
+  try {
+    [d, b] = await Promise.all([fetchCurrencyDetail(code), S.base === 'USD' ? null : fetchCurrencyDetail(S.base)]);
+  } catch (err) {
+    console.error(err);
+    if (S.code === code) $('sheet').innerHTML = `<p class="wait">${L(`The data of ${esc(currencyName(code))} could not be loaded. Choose it again to retry.`, `Data ${esc(currencyName(code))} gagal dimuat. Pilih lagi untuk mencoba ulang.`)}</p>`;
+    return;
+  }
+  if (S.code !== code) return;
+  S.detail = d; S.baseDetail = b;
+  if (push) history.replaceState(null, '', `#${code}`);
+  document.title = `${code}: ${headline(S.by.get(code))} | World Currency Monitor`;
+  renderSheet(); renderPicked(); globe?.focusCurrency(code);
+  document.querySelectorAll('[data-row]').forEach((r) => r.classList.toggle('is-on', r.dataset.row === code));
+  if (scroll) $(innerWidth > 1000 ? 'explorer' : 'sheet').scrollIntoView({ block: 'start' });
+}
+
+/* ---------- Compare ---------- */
+async function renderCompare() {
+  const ds = (await Promise.all(S.compare.map((c) => fetchCurrencyDetail(c)))), n = ds[0].series.dates.length, from = S.compareSpan ? n - S.compareSpan : 0;
+  const dates = ds[0].series.dates.slice(from), series = ds.map((d) => ({ code: d.code, values: d.series.actual.slice(from).map((v, _, a) => (v / a[0]) * 100) }));
+  const blocs = S.factors?.hca_clusters ?? [];
+  $('compare').innerHTML = `<div class="row"><h2>${L('Compare currencies', 'Bandingkan mata uang')}</h2>${seg('compareSpan', [[60, L('3 months', '3 bulan')], [180, L('9 months', '9 bulan')], [0, L('2 years', '2 tahun')]], S.compareSpan, L('Period', 'Periode'))}</div>
+    <p class="note">${L('All start at 100. A rising line is a currency losing value against the dollar.', 'Semua dimulai dari 100. Garis naik berarti mata uang itu melemah terhadap dolar.')}</p>
+    <div class="chips">${series.map((s, i) => `<button type="button" class="btn" data-drop="${s.code}" aria-label="${L('Remove', 'Hapus')} ${s.code}"><i style="width:14px;height:4px;background:var(${HUES[i]})"></i>${esc(currencyName(s.code))} <span class="${tone(s.values.at(-1) - 100)}">${pct(s.values.at(-1) - 100, 1)}</span> ×</button>`).join('')}
+      ${S.compare.length < 4 ? pick('add', [['', L('Add a currency', 'Tambah mata uang')], ...S.sum.currencies.filter((c) => !S.compare.includes(c.code)).map((c) => [c.code, `${c.code} ${currencyName(c.code)}`]).sort()], '', '') : ''}</div>
+    <div id="cmp" class="plot"></div>
+    ${blocs.length ? `<h3>${L('Currencies that move together', 'Mata uang yang bergerak bersama')}</h3><div class="chips">${blocs.map((b) => `<button type="button" class="btn" data-bloc="${b.anchors.slice(0, 4).join()}">${b.anchors.slice(0, 4).join(', ')} <span class="mute">${b.size > b.anchors.slice(0, 4).length ? `${L(`and ${b.size - Math.min(4, b.anchors.length)} more`, `dan ${b.size - Math.min(4, b.anchors.length)} lainnya`)} · ` : ''}r ${num(b.avg_correlation, 2)}</span></button>`).join('')}</div>` : ''}`;
+  comparePlot($('cmp'), { dates, series, fmtDate: tickDate, fmt: (v) => num(v, 0), label: `${L('Compare currencies', 'Bandingkan mata uang')}: ${S.compare.join(', ')}`, tip: (i) => `<strong>${date(dates[i])}</strong>${series.map((s) => `<br>${s.code} ${num(s.values[i], 1)}`).join('')}` });
+}
+
+/* ---------- All currencies ---------- */
+const SORTS = () => [['unusual', L('Most unusual', 'Paling tidak biasa')], ['day', L('Change today', 'Perubahan hari ini')], ['month', L('Change, 1 month', 'Perubahan 1 bulan')], ['name', L('Name', 'Nama')]];
+const ORDER = {
+  unusual: (a, b) => out(b) - out(a) || Math.abs(b.latest_z ?? 0) - Math.abs(a.latest_z ?? 0), name: (a, b) => currencyName(a.code).localeCompare(currencyName(b.code), loc()),
+  day: (a, b) => b.chg_1d_pct - a.chg_1d_pct, month: (a, b) => b.chg_30d_pct - a.chg_30d_pct
+};
+const found = (c, q) => [c.code, currencyName(c.code), c.name, place(c.code), CURRENCY_GEO[c.code]?.[2] ?? ''].some((s) => s.toLowerCase().includes(q));
+const listed = () => S.sum.currencies.filter((c) => (!S.query || found(c, S.query)) && (!S.region || CURRENCY_GEO[c.code]?.[4] === S.region) && (S.only === 'all' || (S.only === 'out' && out(c)) || (S.only === 'stars' && S.stars.includes(c.code)) || (S.only === 'fixed' && c.regime === 'pegged'))).sort(ORDER[S.sort]);
+function renderAll() {
+  const select = (name, options) => `<select class="pick" data-pick="${name}" aria-label="${name === 'region' ? L('Region', 'Wilayah') : L('Sort by', 'Urutkan')}">${options.map(([v, t]) => `<option value="${v}"${v === S[name] ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const hint = L('Search country or currency', 'Cari negara atau mata uang');
+  $('all').innerHTML = `<div class="row" style="margin-bottom:0"><h2>${L('Currencies', 'Mata uang')}</h2><span class="mute" id="count" aria-live="polite"></span></div>
+    <input id="find" type="search" autocomplete="off" placeholder="${hint}" aria-label="${hint}" value="${esc(S.query)}" />
+    <div class="two">${select('region', [['', L('All regions', 'Semua wilayah')], ...Object.entries(REGIONS).map(([en, id]) => [en, L(en, id)])])}${select('sort', SORTS())}</div>
+    ${seg('only', [['all', L('All', 'Semua')], ['out', L('Outside', 'Di luar')], ['stars', L('Saved', 'Tersimpan')], ['fixed', L('Fixed', 'Tetap')]], S.only, L('Show', 'Tampilkan'))}<ul id="rows"></ul>`;
+  renderRows();
+}
+function renderRows() {
+  const rows = listed(), why = (c) => ({ dollar: L('dollar', 'dolar'), country: L('country', 'negara'), both: L('dollar and country', 'dolar dan negara') })[c.factor_verdict];
+  $('count').textContent = `${rows.length} / ${S.sum.currencies.length}`;
+  $('rows').innerHTML = rows.map((c) => {
+    const s = S.stars.includes(c.code), note = c.regime === 'pegged' ? L('Fixed rate', 'Kurs tetap') : `${num(Math.abs(c.latest_z), 1)} ${L('SD', 'SB')}${out(c) ? `, ${L('outside', 'di luar')}` : ''}${why(c) ? ` (${why(c)})` : ''}`;
+    return `<li data-row="${c.code}" class="${c.code === S.code ? 'is-on' : ''}"><button type="button" class="star" data-star="${c.code}" aria-pressed="${s}" aria-label="${L('Save', 'Simpan')} ${c.code}">${s ? '★' : '☆'}</button><a href="#${c.code}"><span>${esc(currencyName(c.code))}</span><span>${rate(c.spot)}</span><span class="${out(c) ? tone(c.latest_z) : 'mute'}">${c.code} · ${note}</span><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span></a></li>`;
+  }).join('') || `<li><p class="wait" style="margin:auto;padding:40px 16px">${S.only === 'stars' && !S.stars.length ? L('Nothing saved yet. Press the star next to a currency.', 'Belum ada yang disimpan. Tekan bintang di samping mata uang.') : L('No currency matches this search.', 'Tidak ada mata uang yang cocok.')}</p></li>`;
+}
+
+/* ---------- Method ---------- */
+function renderMethod() {
+  const m = S.sum.meta, cv = S.cv?.summary;
+  const items = [
+    [L('Where the rates come from', 'Asal data kurs'), L(`Daily rates for ${m.total_currencies} currencies from the open currency-api by fawazahmed0, from ${date(m.history_start)}. It is one free source, not an official fixing. One-day glitches are repaired and logged.`, `Kurs harian ${m.total_currencies} mata uang dari currency-api milik fawazahmed0, sejak ${date(m.history_start)}. Ini satu sumber gratis, bukan kurs acuan resmi. Kesalahan data satu hari diperbaiki dan dicatat.`)],
+    [L('How the limits are set', 'Cara batas ditentukan'), L('A model learns each currency\'s normal behaviour up to a fixed date, then its settings are frozen. Every later day is compared with what the model expected the day before. Limits allow for fat tails.', 'Model mempelajari perilaku normal tiap mata uang sampai tanggal tertentu, lalu pengaturannya dikunci. Setiap hari sesudahnya dibandingkan dengan perkiraan model sehari sebelumnya. Batasnya sudah memperhitungkan ekor tebal.')],
+    [L('Dollar part and country part', 'Bagian dolar dan bagian negara'), L('The dollar part is what a currency shares with all the others that day. A currency is never used to explain itself. The rest is the country part.', 'Bagian dolar adalah gerakan yang sama-sama dialami mata uang lain di hari itu. Sebuah mata uang tidak pernah dipakai untuk menjelaskan dirinya sendiri. Sisanya adalah bagian negara.')],
+    [L('What the forecast can and cannot do', 'Kemampuan ramalan'), `${L('Daily exchange rates are close to a random walk, so the direction is hard to predict. The width of the range is the useful part.', 'Kurs harian hampir seperti random walk, jadi arahnya sulit diramal. Yang berguna adalah lebar rentangnya.')} ${has(cv?.parametric_cov_95) ? L(`In past tests, 95% ranges held the actual rate ${num(cv.parametric_cov_95, 1)}% of the time.`, `Pada pengujian masa lalu, rentang 95% memuat kurs sebenarnya ${num(cv.parametric_cov_95, 1)}% dari waktu.`) : ''}`],
+    [L('Reading many alarms', 'Membaca banyak alarm'), L('With this many currencies some signals appear on most days, and they come in clusters when the dollar jumps. One signal alone is a reason to look, not a conclusion.', 'Dengan mata uang sebanyak ini, hampir setiap hari ada sinyal, dan sinyalnya bergerombol saat dolar melonjak. Satu sinyal adalah alasan untuk memeriksa, bukan kesimpulan.')],
+    [L('The study behind it', 'Penelitian yang mendasari'), `Alfarizi, M. F., &amp; Fadani, R. I. (2026). <cite>Deteksi Sinyal Out-of-Control pada Peramalan Nilai Tukar Melalui Pendekatan ARIMA-Control Chart</cite>. Seminar Nasional Statistika XIV, ${L('Universitas Padjadjaran', 'Universitas Padjadjaran')}.`]
+  ];
+  $('method').innerHTML = `<h2>${L('How it works', 'Cara kerjanya')}</h2><div class="cols">${items.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}</div>`;
+}
+
+/* ---------- Start and events ---------- */
+let globe = null;
+const seen = (id, fn) => { const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: '400px' }); io.observe($(id)); };
+let compareOn = false;
+
+function renderEverything() {
+  renderChrome(); renderDay(); renderPicked(); renderSheet(); renderAll(); renderMethod(); globe?.relabel();
+  if (compareOn) renderCompare();
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const D = b.dataset;
+  if (D.lang) { S.lang = D.lang; store('wcm-lang', S.lang); renderEverything(); }
+  else if (b.id === 'theme') { const r = document.documentElement, light = r.dataset.theme !== 'light'; if (light) r.dataset.theme = 'light'; else delete r.dataset.theme; store('wcm-theme', light ? 'light' : 'dark'); renderChrome(); globe?.setTheme(); }
+  else if (D.mode) { globe?.setLayerMode(D.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }
+  else if (D.star) { S.stars = S.stars.includes(D.star) ? S.stars.filter((c) => c !== D.star) : [...S.stars, D.star]; saveWatchlist(S.stars); const inSheet = $('sheet').contains(b); renderSheet(); renderRows(); (inSheet ? $('sheet') : $('all')).querySelector(`[data-star="${D.star}"]`)?.focus({ preventScroll: true }); }
+  else if (D.set) {
+    S[D.set] = ['span', 'compareSpan'].includes(D.set) ? Number(D.value) : D.value;
+    const again = () => document.querySelector(`[data-set="${D.set}"][data-value="${D.value}"]`)?.focus({ preventScroll: true });
+    if (D.set === 'compareSpan') { await renderCompare(); again(); } else if (D.set === 'only') { renderAll(); again(); } else if (D.set === 'map') { globe?.setSpcFilter(S.map); renderChrome(); again(); } else { renderSheet(); again(); }
+  }
+  else if (D.drop) { if (S.compare.length > 1) { S.compare = S.compare.filter((c) => c !== D.drop); renderCompare(); } }
+  else if (D.bloc) { S.compare = D.bloc.split(','); renderCompare(); }
+  else if (D.act === 'flip') { S.flip = !S.flip; renderSheet(); $('sheet').querySelector('[data-act=flip]').focus(); }
+  else if (D.act === 'link') { const ok = await navigator.clipboard?.writeText(location.href).then(() => true, () => false); b.textContent = ok ? L('Copied', 'Tersalin') : location.href; }
+  else if (D.code) select(D.code);
+});
+document.addEventListener('change', async (e) => {
+  const k = e.target.dataset.pick, v = e.target.value;
+  if (!k) return;
+  if (k === 'add') { if (v) { S.compare.push(v); renderCompare(); } return; }
+  S[k] = v;
+  if (k === 'region' || k === 'sort') { renderRows(); return; }
+  if (k === 'base') await select(S.code); else renderSheet();
+  document.querySelector(`[data-pick=${k}]`)?.focus({ preventScroll: true });
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'find') { S.query = e.target.value.trim().toLowerCase(); renderRows(); $('rows').scrollTop = 0; } if (e.target.id === 'amount') { S.amount = Math.max(0, Number(e.target.value) || 0); showAmount(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'find') { const c = listed()[0]; if (c) select(c.code, { scroll: true }); } });
+document.addEventListener('toggle', (e) => { const f = e.target.dataset?.fold; if (f) S.open[e.target.open ? 'add' : 'delete'](f); }, true);
+addEventListener('hashchange', () => { const c = location.hash.slice(1).toUpperCase(); if (S.by.has(c)) select(c, { push: false, scroll: true }); });
+
+renderChrome();
+try {
+  S.sum = await fetchSummary();
+  S.by = new Map(S.sum.currencies.map((c) => [c.code, c]));
+  renderDay(); renderMethod();
+  $('map-mode').hidden = !S.sum.currencies.some((c) => has(c.country_z));
+  const wish = location.hash.slice(1).toUpperCase();
+  await select(S.by.has(wish) ? wish : 'IDR', { push: false });
+  renderAll();
+  globe = createEditorialGlobe('globe', {
+    onSelectCurrency: (c) => select(c),
+    tip: (c) => `<strong>${esc(currencyName(c.code))}</strong><br>${rate(c.spot)} ${L('per 1 USD', 'per 1 USD')}<br><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span> ${L('today', 'hari ini')}<br>${status(c)}`,
+    say: (c) => `${headline(c)}. ${status(c)}.`,
+    text: () => ({ label: L('World map. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The list of currencies below holds the same data.', 'Peta dunia. Tombol panah memutar, plus dan minus memperbesar atau memperkecil, Enter membuka negara di tengah. Daftar mata uang di bawah memuat data yang sama.'), zoomIn: L('Zoom in', 'Perbesar'), zoomOut: L('Zoom out', 'Perkecil'), stronger: L('Stronger', 'Menguat'), normal: L('Normal', 'Biasa'), weaker: L('Weaker', 'Melemah'), fixed: L('Fixed or US dollar', 'Kurs tetap atau dolar AS'), failed: L('The map could not be loaded. The list below holds the same data.', 'Peta gagal dimuat. Daftar di bawah memuat data yang sama.') })
+  });
+  globe.setCurrencies(S.sum.currencies); globe.focusCurrency(S.code);
+  fetchAuditLog().then((a) => { S.audit = a; renderSheet(); });
+  fetchCvSummary().then((c) => { S.cv = c; renderMethod(); });
+  // mark the section in view in the menu
+  const spy = new IntersectionObserver((en) => en.forEach((e) => { if (e.isIntersecting) document.querySelectorAll('#pages a').forEach((a) => { if (a.hash === `#${e.target.id}`) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }), { rootMargin: '-30% 0px -65%' });
+  for (const id of ['overview', 'explorer', 'compare', 'method']) spy.observe($(id));
+  seen('compare', async () => { S.factors = await fetchGlobalFactors(); compareOn = true; renderCompare(); });
+} catch (err) {
+  console.error(err);
+  $('day').innerHTML = $('sheet').innerHTML = `<p class="wait">${L('The data could not be loaded. Check your connection and reload the page.', 'Data gagal dimuat. Periksa koneksi lalu muat ulang halaman.')}</p>`;
+}

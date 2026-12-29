@@ -1,18 +1,21 @@
-// Runs the chart and globe modules of the main page and of docs/classic/ in a stand-in browser
+// Runs the globe of the main page and the chart, globe and list modules of docs/classic/ in a stand-in browser
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mount, fire, runFrames, drawn } from './dom.mjs';
 
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const text = () => ({});
 const land = { objects: { countries: {} } };
 globalThis.topojson = { feature: () => ({ features: [{ id: '360', geometry: { type: 'Polygon', coordinates: [[[100, 0], [120, 0], [110, 8], [100, 0]]] } }] }) };
 let online = true, requests = 0;
 globalThis.fetch = async () => { requests++; if (!online) throw new TypeError('offline'); return { ok: true, json: async () => land }; };
 
 for (const dir of ['js', 'classic/js']) {
-  const { createControlChart, createForecastChart } = await import(`../../docs/${dir}/charts.js`);
   const { createEditorialGlobe, loadWorldFeatures, loadItems } = await import(`../../docs/${dir}/globe.js`);
   const classic = dir !== 'js', load = classic ? loadWorldFeatures : loadItems;
+  // the new page draws its charts and lists in plots.js and monitor.js
+  const { createControlChart, createForecastChart } = classic ? await import(`../../docs/${dir}/charts.js`) : {};
+  const old = classic ? test : () => {};
 
   const dates = Array.from({ length: 10 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')}`);
   const flat = (v) => dates.map(() => v);
@@ -21,7 +24,7 @@ for (const dir of ['js', 'classic/js']) {
     series: { dates, actual: flat(100), fitted: flat(100), residuals: flat(0), z_scores: flat(z), ewma: flat(0), ewma_ucl: flat(1), aewma: flat(0), aewma_ucl: flat(1), aewma_weight: flat(0.1), cusum_pos: flat(0), cusum_neg: flat(0), sigma_pct: flat(0.3) }
   });
 
-  test(`docs/${dir}: the control chart tooltip uses the limits that are drawn`, () => {
+  old(`docs/${dir}: the control chart tooltip uses the limits that are drawn`, () => {
     const host = mount('spc'), chart = createControlChart('spc');
     const status = (z) => {
       chart.render(detail(z), { spcUnit: 'z', histWindow: 'all', show3s: true });
@@ -33,7 +36,7 @@ for (const dir of ['js', 'classic/js']) {
     assert.match(status(4.5), /Critical \(±4\.2σ\)/);
   });
 
-  test(`docs/${dir}: a wide calibrated band stays inside the forecast chart`, () => {
+  old(`docs/${dir}: a wide calibrated band stays inside the forecast chart`, () => {
     mount('fc');
     const next = ['2026-02-01', '2026-02-02'], two = (v) => [v, v];
     const forecast = { dates: next, point: two(100), lo80: two(99.5), hi80: two(100.5), lo95: two(99), hi95: two(101), rw_drift: two(100), conformal: { point: two(100), lo80: two(80), hi80: two(120), lo95: two(60), hi95: two(140) } };
@@ -60,7 +63,7 @@ for (const dir of ['js', 'classic/js']) {
   });
 
   test(`docs/${dir}: the globe stops drawing when nothing moves`, async () => {
-    const host = mount('globe'), globe = createEditorialGlobe('globe');
+    const host = mount('globe'), globe = createEditorialGlobe('globe', { text });
     await load(); await settle();
     globe.setAutoSpin(false);
     runFrames(400);
@@ -80,9 +83,9 @@ for (const dir of ['js', 'classic/js']) {
   });
 
   test(`docs/${dir}: a destroyed globe ignores later clicks`, async () => {
-    const host = mount('globe'), picked = [], make = (name) => createEditorialGlobe('globe', { onSelectCurrency: (c) => picked.push([name, c]) });
+    const host = mount('globe'), picked = [], make = (name) => createEditorialGlobe('globe', { text, tip: () => '', say: () => '', onSelectCurrency: (c) => picked.push([name, c]) });
     const list = [{ code: 'IDR', name: 'Rupiah', spot: 1, digits: 2, regime: 'active', latest_z: 0, spc_status: 'In-Control', chg_1d_pct: 0 }];
-    const old = make('old'); await load(); await settle(); old.setCurrencies(list); old.destroy();
+    const first = make('old'); await load(); await settle(); first.setCurrencies(list); first.destroy();
     const now = make('new'); await load(); await settle(); now.setCurrencies(list); runFrames(5);
     const click = () => { fire(classic ? host.children.at(1) : host, 'pointerdown', { clientX: 400, clientY: 200 }); fire(classic ? globalThis : host, 'pointerup', { clientX: 400, clientY: 200 }); };
     click();
@@ -92,9 +95,9 @@ for (const dir of ['js', 'classic/js']) {
     assert.ok(picked.length <= 1);
   });
 
-  const { renderKpisAndBriefing, renderExplorerList } = await import(`../../docs/${dir}/ui.js`);
+  const { renderKpisAndBriefing, renderExplorerList } = classic ? await import(`../../docs/${dir}/ui.js`) : {};
 
-  test(`docs/${dir}: the alert subtitle needs both ends of the usual range`, () => {
+  old(`docs/${dir}: the alert subtitle needs both ends of the usual range`, () => {
     const sub = mount('kpi-today-sub');
     const text = (typical) => {
       renderKpisAndBriefing({ meta: { total_currencies: 2, expected_2s_alerts: 6.2, typical_2s_alerts: typical }, currencies: [] }, []);
@@ -106,7 +109,7 @@ for (const dir of ['js', 'classic/js']) {
     }
   });
 
-  test(`docs/${dir}: the search does not find the word undefined`, () => {
+  old(`docs/${dir}: the search does not find the word undefined`, () => {
     for (const id of ['watchlist-count', 'watchlist-body', 'load-more-slot']) mount(id);
     const row = { code: 'XOF', name: 'CFA Franc', country: 'West Africa', region8: 'Africa', spc_status: 'In-Control', regime: 'active', spot: 560, digits: 2, chg_1d_pct: 0.1, latest_z: 0.2 };
     const hits = (query) => { const state = { query, enriched: [row], filter: 'all', region: 'all', sort: 'code' }; renderExplorerList(state); return state.filtered.length; };

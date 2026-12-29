@@ -8,7 +8,7 @@
  * (MIT, (c) 2026 Gregorius Adiyatma Pradana, Febrianggi Caesar Immanuel;
  * see vendor/LICENSE-world-salary-map.txt).
  */
-import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, fmtNum, fmtPct, spcBucket, statusMeta, plainStatusSentence } from './data.js?v=11';
+import { NUM_TO_CURR, CURRENCY_GEO, fmtCoord, spcBucket } from './data.js?v=12';
 import earcut from '../vendor/earcut.js';
 
 const RAD = Math.PI / 180;
@@ -268,6 +268,10 @@ function createFlat(host, items) {
 
 /* ---------- Component ---------- */
 
+/**
+ * options.text(): { label, zoomIn, zoomOut, stronger, normal, weaker, fixed, failed }, read again by relabel().
+ * options.tip(c) returns tooltip HTML, options.say(c) one plain sentence, options.onSelectCurrency(code).
+ */
 export function createEditorialGlobe(containerId, options = {}) {
   const host = document.getElementById(containerId);
   if (!host) return null;
@@ -275,11 +279,10 @@ export function createEditorialGlobe(containerId, options = {}) {
   host.classList.add('globe3d');
   host.tabIndex = 0;
   host.setAttribute('role', 'application');
-  host.setAttribute('aria-label', options.label ?? 'World map of today\'s currency moves. Arrow keys turn it, plus and minus zoom, Enter opens the country in the middle. The Explorer list holds the same data.');
   const make = (tag, cls, html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; host.append(e); return e; };
   const canvas = make('canvas', 'globe3d__canvas');
   const live = make('span', 'sr-only'); live.setAttribute('aria-live', 'polite');
-  const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3" aria-label="Zoom in">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77" aria-label="Zoom out">−</button>');
+  const zoomBox = make('div', 'globe-zoom-stack', '<button type="button" class="globe-zoom-btn" data-zoom="1.3">+</button><button type="button" class="globe-zoom-btn" data-zoom="0.77">−</button>');
   const legend = make('div', 'globe3d__legend');
   const tip = make('div', 'globe-tooltip'); tip.setAttribute('aria-hidden', 'true');
 
@@ -333,7 +336,8 @@ export function createEditorialGlobe(containerId, options = {}) {
     });
     from = now ?? next; to = next;
     if (instant || reduced()) { now = next; morph = 0; draw.paint(now); } else morph = performance.now();
-    legend.innerHTML = `<span><i style="background:${toCss(t.strong)}"></i>Stronger</span><span><i style="background:${toCss(t.land)}"></i>Normal</span><span><i style="background:${toCss(t.weak)}"></i>Weaker</span><span><i style="background:${toCss(t.fixed)}"></i>Fixed or US dollar</span>`;
+    const w = options.text(), key = (c, name) => `<span><i style="background:${toCss(c)}"></i>${name}</span>`;
+    legend.innerHTML = key(t.strong, w.stronger) + key(t.land, w.normal) + key(t.weak, w.weaker) + key(t.fixed, w.fixed);
     queue();
   }
 
@@ -357,14 +361,11 @@ export function createEditorialGlobe(containerId, options = {}) {
     const c = code && s.byCode.get(code);
     tip.classList.toggle('is-visible', Boolean(c && p));
     if (!c || !p) return;
-    const sm = statusMeta(c.spc_status, c.regime), g = CURRENCY_GEO[code];
-    tip.innerHTML = `<div class="globe-tooltip__head"><div><div class="globe-tooltip__title">${g ? g[3] : c.name} <span class="mono">${code}</span></div><div class="globe-tooltip__sub">${c.name}</div></div><span class="status-badge ${sm.badgeClass}">${sm.short}</span></div>
-      <div class="globe-tooltip__grid"><div><span>Per 1 USD</span><strong>${fmtNum(c.spot, c.digits)}</strong></div><div><span>1 day</span><strong>${fmtPct(c.chg_1d_pct)}</strong></div></div>
-      <div class="globe-tooltip__note">${plainStatusSentence(c)}</div>`;
+    tip.innerHTML = options.tip(c);
     const x = p[0] + 16 + tip.offsetWidth > s.W ? p[0] - tip.offsetWidth - 16 : p[0] + 16;
     tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${clamp(p[1] + 14, 4, Math.max(4, s.H - tip.offsetHeight - 4))}px`;
   }
-  const choose = (code) => { if (code && s.byCode.has(code)) { setHover(null); options.onSelectCurrency?.(code, true); } };
+  const choose = (code) => { if (code && s.byCode.has(code)) { setHover(null); options.onSelectCurrency(code); } };
 
   // One finger or the mouse turns the globe, two fingers also zoom
   const ptr = new Map();
@@ -412,7 +413,7 @@ export function createEditorialGlobe(containerId, options = {}) {
     else if (e.key === 'Enter') choose(draw.pick(view(), s.W / 2, s.H / 2));
     else return;
     e.preventDefault();
-    if (m) { s.hover = draw.pick(view(), s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? `${CURRENCY_GEO[c.code]?.[3] ?? c.name}. ${plainStatusSentence(c)}` : ''; }
+    if (m) { s.hover = draw.pick(view(), s.W / 2, s.H / 2); const c = s.byCode.get(s.hover); live.textContent = c ? options.say(c) : ''; }
     queue();
   }, on);
   host.addEventListener('blur', () => setHover(null), on);
@@ -429,7 +430,14 @@ export function createEditorialGlobe(containerId, options = {}) {
   const ro = new ResizeObserver(resize); ro.observe(host);
   const io = new IntersectionObserver((en) => { seen = en.at(-1).isIntersecting; if (seen) queue(); }); io.observe(host);
   resize();
-  loadItems().then(start).catch(() => dead || make('p', 'globe3d__error', 'The map could not be loaded. The Explorer list holds the same data.'));
+  loadItems().then(start).catch(() => dead || make('p', 'globe3d__error', options.text().failed));
+
+  const relabel = () => {
+    const w = options.text(), z = zoomBox.children;
+    host.setAttribute('aria-label', w.label); z[0].setAttribute('aria-label', w.zoomIn); z[1].setAttribute('aria-label', w.zoomOut);
+    repaint(true);
+  };
+  relabel();
 
   const getGeo = (code) => { const g = CURRENCY_GEO[code]; return g ? { lat: g[0], lon: g[1], city: g[2], country: g[3], region: g[4], coordStr: fmtCoord(g[0], g[1]) } : null; };
   return {
@@ -443,7 +451,7 @@ export function createEditorialGlobe(containerId, options = {}) {
     resetView() { const g = getGeo(s.selected); focus(g?.lon ?? 112, g?.lat ?? 4, 1); },
     setLayerMode(mode) { s.mode = mode === 'country' ? 'country' : 'total'; repaint(); },
     setSpcFilter(bucket) { s.filter = bucket || 'all'; repaint(); },
-    setTheme() { repaint(true); },
+    relabel, setTheme() { repaint(true); },
     resize, getGeo,
     setAutoSpin(flag) { auto = Boolean(flag); rest = 0; tick = performance.now(); queue(); },
     getAutoSpin() { return auto; },
