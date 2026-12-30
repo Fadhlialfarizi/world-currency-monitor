@@ -17,7 +17,7 @@ const has = (v) => typeof v === 'number' && Number.isFinite(v);
 
 const S = {
   lang: store('wcm-lang') ?? (navigator.language?.toLowerCase().startsWith('id') ? 'id' : 'en'),
-  page: 'home', sheetTab: 'control',
+  page: 'home', sheetTab: 'control', methodTab: 'output',
   code: null, base: 'USD', flip: false, chart: 'move', span: 180, model: null, bands: 'standard', amount: 1000,
   compare: ['IDR', 'MYR', 'SGD', 'THB'], compareSpan: 180, sort: 'unusual', query: '', region: '', only: 'all', map: 'all', stars: loadWatchlist(),
   sum: null, by: new Map(), raw: null, detail: null, display: null, audit: null, factors: null, cv: null, open: new Set()
@@ -337,6 +337,7 @@ async function select(code, { openExplorer = false, push = true, base = requeste
   if (openExplorer) showPage('explorer', { push: false });
   if (push) history.replaceState(null, '', '#' + code);
   renderSheet(); renderPicked(); globe?.focusCurrency(code); chat?.sync();
+  if (S.page === 'method') renderMethod();
   document.querySelectorAll('[data-row]').forEach((r) => r.classList.toggle('is-on', r.dataset.row === code));
   return true;
 }
@@ -394,18 +395,268 @@ function renderRows() {
   }).join('') || `<li><p class="wait" style="margin:auto;padding:40px 16px">${S.only === 'stars' && !S.stars.length ? L('Nothing saved yet. Press the star next to a currency.', 'Belum ada yang disimpan. Tekan bintang di samping mata uang.') : L('No currency matches this search.', 'Tidak ada mata uang yang cocok.')}</p></li>`;
 }
 
-/* ---------- Method ---------- */
-function renderMethod() {
-  const m = S.sum.meta, cv = S.cv?.summary;
-  const items = [
-    [L('Where the rates come from', 'Asal data kurs'), L(`Daily rates for ${m.total_currencies} currencies from the open currency-api by fawazahmed0, from ${date(m.history_start)}. It is one free source, not an official fixing. One-day glitches are repaired and logged.`, `Kurs harian ${m.total_currencies} mata uang dari currency-api milik fawazahmed0, sejak ${date(m.history_start)}. Ini satu sumber gratis, bukan kurs acuan resmi. Kesalahan data satu hari diperbaiki dan dicatat.`)],
-    [L('How the limits are set', 'Cara batas ditentukan'), L('A model learns each currency\'s normal behaviour up to a fixed date, then its settings are frozen. Every later day is compared with what the model expected the day before. Limits allow for fat tails.', 'Model mempelajari perilaku normal tiap mata uang sampai tanggal tertentu, lalu pengaturannya dikunci. Setiap hari sesudahnya dibandingkan dengan perkiraan model sehari sebelumnya. Batasnya sudah memperhitungkan ekor tebal.')],
-    [L('Dollar part and country part', 'Bagian dolar dan bagian negara'), L('The dollar part is what a currency shares with all the others that day. A currency is never used to explain itself. The rest is the country part.', 'Bagian dolar adalah gerakan yang sama-sama dialami mata uang lain di hari itu. Sebuah mata uang tidak pernah dipakai untuk menjelaskan dirinya sendiri. Sisanya adalah bagian negara.')],
-    [L('What the forecast can and cannot do', 'Kemampuan ramalan'), `${L('Daily exchange rates are close to a random walk, so the direction is hard to predict. The width of the range is the useful part.', 'Kurs harian hampir seperti random walk, jadi arahnya sulit diramal. Yang berguna adalah lebar rentangnya.')} ${has(cv?.parametric_cov_95) ? L(`In past tests, 95% ranges held the actual rate ${num(cv.parametric_cov_95, 1)}% of the time.`, `Pada pengujian masa lalu, rentang 95% memuat kurs sebenarnya ${num(cv.parametric_cov_95, 1)}% dari waktu.`) : ''}`],
-    [L('Reading many alarms', 'Membaca banyak alarm'), L('With this many currencies some signals appear on most days, and they come in clusters when the dollar jumps. One signal alone is a reason to look, not a conclusion.', 'Dengan mata uang sebanyak ini, hampir setiap hari ada sinyal, dan sinyalnya bergerombol saat dolar melonjak. Satu sinyal adalah alasan untuk memeriksa, bukan kesimpulan.')],
-    [L('The study behind it', 'Penelitian yang mendasari'), `Alfarizi, M. F., &amp; Fadani, R. I. (2026). <cite>Deteksi Sinyal Out-of-Control pada Peramalan Nilai Tukar Melalui Pendekatan ARIMA-Control Chart</cite>. Seminar Nasional Statistika XIV, ${L('Universitas Padjadjaran', 'Universitas Padjadjaran')}.`]
+/* ---------- Method & Time-Series Model Workbench ---------- */
+const SHORT_MODEL = () => ({
+  combined: L('Combined Vol', 'Vol Gabungan'),
+  naive: 'Naive',
+  arima: 'ARIMA',
+  garch: 'GARCH-t',
+  gjr_garch: 'GJR-GARCH-t',
+  ets: 'ETS',
+  theta: 'Theta',
+  kfas: 'KFAS',
+  ensemble: 'Ensemble'
+});
+
+function diagnosticsGrid(d) {
+  const g = d.diagnostics ?? {};
+  const lm = d.model?.long_memory;
+  const rows = [
+    [L('ADF level / diff p', 'ADF level / diff p'), `${has(g.adf_level_p) ? num(g.adf_level_p, 3) : '–'} / ${has(g.adf_diff_p) ? num(g.adf_diff_p, 3) : '–'}`],
+    [L('KPSS diff p', 'KPSS diff p'), has(g.kpss_diff_p) ? num(g.kpss_diff_p, 3) : '–'],
+    [L('Box-Ljung p (lag ' + (g.box_ljung_lag ?? 10) + ')', 'Box-Ljung p (lag ' + (g.box_ljung_lag ?? 10) + ')'), `${has(g.box_ljung_p) ? num(g.box_ljung_p, 3) : '–'} · ${g.white_noise_pass ? L('Pass', 'Lolos') : L('Fail', 'Gagal')}`],
+    [L('ARCH-LM before → after', 'ARCH-LM sebelum → sesudah'), `${has(g.arch_p_before) ? num(g.arch_p_before, 4) : '–'} → ${has(g.arch_p) ? num(g.arch_p, 4) : '–'}`],
+    [L('Excess kurtosis / JB p', 'Excess kurtosis / JB p'), `${has(g.excess_kurtosis) ? num(g.excess_kurtosis, 2) : '–'} / ${has(g.jb_p) ? num(g.jb_p, 3) : '–'}`],
+    [L('Long memory d (ret / vol)', 'Long memory d (ret / vol)'), lm ? `${num(lm.d_ret, 3)} / ${num(lm.d_vol, 3)}` : '–']
   ];
-  $('method-body').innerHTML = `<h2>${L('How it works', 'Cara kerjanya')}</h2><div class="cols">${items.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}</div>`;
+  return `<div class="method-diags">${rows.map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>`;
+}
+
+function modelOutputTable(d, id) {
+  const diag = diagnosticsGrid(d);
+  if (id === 'combined') {
+    const w = d.vol_weights;
+    if (!w?.weights) return `<p class="note">${L('Combined volatility weights are not available for this currency.', 'Bobot volatilitas gabungan tidak tersedia untuk mata uang ini.')}</p>${diag}`;
+    const name = POOL(), top = Math.max(...Object.values(w.weights));
+    const q = w.qlike;
+    const how = w.method === 'xgboost' ? 'XGBoost' : L('Past-loss weighting', 'Pembobotan galat lalu');
+    return `<p class="note" style="margin-bottom:8px">${L(`Method in use: <strong>${how}</strong> (trained up to ${date(w.trained_on)}).`, `Metode aktif: <strong>${how}</strong> (dilatih s/d ${date(w.trained_on)}).`)}</p>
+      <div class="weights" style="max-width:none">${Object.entries(w.weights).map(([k, v]) => `<span>${name[k] ?? k}</span><i style="width:${(v / top) * 100}%"></i><span class="num">${num(v * 100, 1)}%</span>`).join('')}</div>
+      ${q ? table([[L('Weighting Scheme', 'Skema Bobot')], ['QLIKE ↓', 1]], [
+        ['XGBoost', q.xgboost], [L('Past loss', 'Galat lalu'), q.past_loss], [L('Equal weights', 'Bobot sama'), q.equal], ['GARCH-t', q.garch]
+      ].map(([k, v]) => `<tr${(w.method === 'xgboost' && k === 'XGBoost') || (w.method !== 'xgboost' && (k === 'Past loss' || k === 'Galat lalu')) ? ' class="is-on"' : ''}>${td(k, false)}${td(has(v) ? num(v, 4) : '–')}</tr>`)) : ''}
+      ${diag}`;
+  }
+  if (id === 'kfas' && d.model?.kfas) {
+    const k = d.model.kfas, snr = has(k.sigma_eps) && k.sigma_eps > 0 ? k.sigma_eta / k.sigma_eps : null;
+    const rows = [
+      ['σ_η (level noise)', num(k.sigma_eta, 5)],
+      ['σ_ε (obs noise)', num(k.sigma_eps, 5)],
+      [L('Signal-to-noise (σ_η / σ_ε)', 'Rasio sinyal-derau (σ_η / σ_ε)'), has(snr) ? num(snr, 3) : '–']
+    ].map(([p, v]) => `<tr>${td(p, false)}${td(v)}</tr>`);
+    return `${table([[L('State-Space Parameter', 'Parameter State-Space')], [L('Estimate', 'Estimasi'), 1]], rows)}${diag}`;
+  }
+  if (['arima', 'garch', 'gjr_garch'].includes(id)) {
+    const params = Array.isArray(d.model?.params) ? d.model.params : [];
+    const pTable = params.length
+      ? table([[L('Parameter', 'Parameter')], [L('Estimate', 'Estimasi'), 1], ['SE', 1], ['z', 1], ['p-value', 1]],
+        params.map((p) => `<tr>${td(`<code>${esc(p.name)}</code>`, false)}${td(has(p.estimate) ? num(p.estimate, 6) : '–')}${td(has(p.se) ? num(p.se, 5) : '–')}${td(has(p.z) ? num(p.z, 2) : '–')}${td(has(p.p_value) ? num(p.p_value, 4) : '–')}</tr>`))
+      : `<p class="note">${L('No parameter table stored for this currency.', 'Tabel parameter belum tersimpan untuk mata uang ini.')}</p>`;
+    const vSpec = id === 'gjr_garch' ? d.model?.gjr_garch : id === 'garch' ? d.model?.garch : null;
+    const vBlock = vSpec
+      ? `<div class="method-diags" style="margin-top:8px">
+          <div><span>${L('Variance eq.', 'Pers. varians')}</span><strong>${esc(vSpec.model_type ?? id)}</strong></div>
+          <div><span>ω / α₁ / β₁</span><strong>${has(vSpec.omega) ? vSpec.omega.toExponential(1) : '–'} / ${num(vSpec.alpha1, 4)} / ${num(vSpec.beta1, 4)}</strong></div>
+          <div><span>${L('γ₁ / Persistence', 'γ₁ / Persistensi')}</span><strong>${num(vSpec.gamma1, 4)} / ${num(vSpec.persistence, 4)}</strong></div>
+          <div><span>${L('Student-t df / σ today', 'df Student-t / σ hari ini')}</span><strong>${num(vSpec.df_student, 2)} / ${num(vSpec.sigma_today_pct, 3)}%</strong></div>
+        </div>`
+      : '';
+    return `${pTable}${vBlock}${diag}`;
+  }
+  const mObj = d.models?.[id];
+  const dm = d.backtest?.cv_metrics?.[id];
+  const verdict = id === 'naive'
+    ? L('Random-walk benchmark', 'Pembanding random walk')
+    : dm?.dm_sig_h1 || dm?.dm_sig_h5
+      ? L('Beats baseline (Diebold-Mariano p < 0.05)', 'Mengalahkan baseline (Diebold-Mariano p < 0,05)')
+      : L('Equivalent to random walk', 'Setara random walk');
+  const metaRows = [
+    [L('Model', 'Model'), esc(mObj?.label ?? MODELS()[id] ?? id)],
+    [L('Rolling CV origins', 'Titik uji rolling CV'), has(d.backtest?.n_origins) ? String(d.backtest.n_origins) : '–'],
+    [L('1d / 30d RMSE', 'RMSE 1h / 30h'), has(mObj?.rmse_1d) ? `${num(mObj.rmse_1d, 3)}` : '–'],
+    [L('DM verdict', 'Hasil DM'), verdict]
+  ].map(([k, v]) => `<tr>${td(k, false)}${td(v, false)}</tr>`);
+  return `${table([[L('Specification', 'Spesifikasi')], [L('Value', 'Nilai'), 1]], metaRows)}${diag}`;
+}
+
+function modelHorizonsTable(d, id) {
+  const cvId = id === 'combined' ? d.recommended_model : id;
+  const bh = d.backtest?.cv_metrics?.[cvId]?.by_horizon;
+  if (!bh) return `<p class="note">${L('Horizon-by-horizon CV scores are not stored for this model.', 'Skor CV per horizon belum tersimpan untuk model ini.')}</p>`;
+  const note = id === 'combined'
+    ? `<p class="note" style="margin-bottom:8px">${L(`Showing rolling CV horizons for the active base model (${MODELS()[cvId] ?? cvId}).`, `Menampilkan horizon rolling CV untuk model dasar aktif (${MODELS()[cvId] ?? cvId}).`)}</p>`
+    : '';
+  const rows = Object.values(bh).map((h) => `<tr>
+    ${td(`h=${h.h}d`, false)}
+    ${td(has(h.mape) ? `${num(h.mape, 3)}%` : '–')}
+    ${td(has(h.rmse) ? num(h.rmse, 3) : '–')}
+    ${td(has(h.mase) ? num(h.mase, 3) : '–')}
+    ${td(has(h.crps) ? num(h.crps, 2) : '–')}
+    ${td(has(h.cov_80) ? `${num(h.cov_80, 1)}%` : '–')}
+    ${td(has(h.cov_95) ? `${num(h.cov_95, 1)}%` : '–')}
+    ${td(has(h.dm_vs_naive_p) ? num(h.dm_vs_naive_p, 3) : '–')}
+  </tr>`);
+  return `${note}${table([
+    [L('Horizon', 'Horizon')], ['MAPE', 1], ['RMSE', 1], ['MASE', 1], ['CRPS', 1], ['Cov 80%', 1], ['Cov 95%', 1], ['DM p', 1]
+  ], rows)}`;
+}
+
+function modelScheduleTable(d, id) {
+  const fc = d.models?.[id]?.fc;
+  const dates = d.forecast?.dates ?? [];
+  if (!fc?.point?.length || !dates.length) return `<p class="note">${L('30-day forecast schedule is unavailable for this model.', 'Jadwal ramalan 30 hari tidak tersedia untuk model ini.')}</p>`;
+  const rows = fc.point.map((pt, i) => {
+    const spread = has(pt) && pt !== 0 && has(fc.hi95[i]) && has(fc.lo95[i]) ? ((fc.hi95[i] - fc.lo95[i]) / (2 * Math.abs(pt))) * 100 : null;
+    return `<tr>
+      ${td(`+${i + 1}`, false)}
+      ${td(tickDate(dates[i]), false)}
+      ${td(rate(pt))}
+      ${td(`${rate(fc.lo80[i])} – ${rate(fc.hi80[i])}`)}
+      ${td(`${rate(fc.lo95[i])} – ${rate(fc.hi95[i])}`)}
+      ${td(has(spread) ? `±${num(spread, 2)}%` : '–')}
+    </tr>`;
+  });
+  return table([[L('Day', 'Hari')], [L('Date', 'Tanggal')], [L('Point', 'Titik'), 1], ['80%', 1], ['95%', 1], [L('±Half 95%', '±½ 95%'), 1]], rows);
+}
+
+function globalLeaderboardTable(selectedId, recId) {
+  const board = S.cv?.summary?.model_leaderboard ?? [];
+  if (!board.length) return `<p class="note">${L('Loading global CV leaderboard…', 'Memuat papan skor CV global…')}</p>`;
+  const activeKey = selectedId === 'combined' ? recId : selectedId;
+  const rows = board.map((b) => {
+    const name = SHORT_MODEL()[b.id] ?? (b.id === 'drift' ? 'Drift' : b.id);
+    const selectable = Boolean(MODELS()[b.id]);
+    return `<tr class="${b.id === activeKey ? 'is-on' : ''}"${selectable ? ` data-method-model="${b.id}" role="button" tabindex="0"` : ''}>
+      ${td(`${name}${b.id === recId ? ' ★' : ''}`, false)}
+      ${td(has(b.median_mape_1d) ? `${num(b.median_mape_1d, 3)}%` : '–')}
+      ${td(has(b.median_mape_30d) ? `${num(b.median_mape_30d, 2)}%` : '–')}
+      ${td(has(b.median_mase_1d) ? num(b.median_mase_1d, 3) : '–')}
+      ${td(has(b.mean_cov_95) ? `${num(b.mean_cov_95, 1)}%` : '–')}
+      ${td(has(b.dm_verified_wins) ? String(b.dm_verified_wins) : '0')}
+    </tr>`;
+  });
+  return table([
+    [L('Model', 'Model')],
+    [L('1d MAPE', 'MAPE 1h'), 1],
+    [L('30d MAPE', 'MAPE 30h'), 1],
+    [L('1d MASE', 'MASE 1h'), 1],
+    [L('Cov 95%', 'Cak. 95%'), 1],
+    [L('DM Wins', 'Menang DM'), 1]
+  ], rows);
+}
+
+function renderMethod() {
+  if (!S.sum) return;
+  const m = S.sum.meta, cv = S.cv?.summary;
+  const d = withCombined(S.raw);
+  const activeCurrencies = S.sum.currencies.filter((c) => c.regime === 'active').sort((a, b) => a.code.localeCompare(b.code));
+  const curOpts = activeCurrencies.map((c) => [c.code, `${c.code} · ${currencyName(c.code)}`]);
+  const ids = d ? modelIds(d) : [];
+  const id = d && ids.length ? activeModel(d) : null;
+  const peg = d?.regime === 'pegged';
+
+  const items = [
+    [L('Data source', 'Sumber data'), L(`${m.total_currencies} daily rates from fawazahmed0 currency-api (${date(m.history_start)} – ${date(m.history_end)}). Free open feed; 1-day glitches repaired & logged.`, `${m.total_currencies} kurs harian dari currency-api fawazahmed0 (${date(m.history_start)} – ${date(m.history_end)}). Sumber terbuka; anomali 1 hari diperbaiki & dicatat.`)],
+    [L('Control limits', 'Batas kendali'), L('Phase I learns each currency up to a fixed cut-off, then locks settings. Phase II monitors 1-step-ahead surprises with fat-tail-adjusted limits.', 'Fase I mempelajari tiap mata uang s/d tanggal potong, lalu dikunci. Fase II memantau kejutan 1-hari-ke-depan dengan batas sadar ekor tebal.')],
+    [L('Dollar vs country', 'Dolar vs negara'), L('Leave-one-out PCA extracts the global USD factor without a currency explaining itself; the residual captures country-specific shocks.', 'PCA leave-one-out memisahkan faktor dolar global tanpa melibatkan mata uang itu sendiri; sisanya adalah guncangan spesifik negara.')],
+    [L('Forecast limits', 'Batas ramalan'), `${L('FX rates approximate a random walk, so interval calibration matters more than direction.', 'Kurs mendekati random walk, jadi kalibrasi rentang lebih penting dari arah.')} ${has(cv?.parametric_cov_95) ? L(`60-origin 95% coverage: ${num(cv.parametric_cov_95, 1)}%.`, `Cakupan 95% (60 origin): ${num(cv.parametric_cov_95, 1)}%.`) : ''}`],
+    [L('Multiple testing', 'Uji ganda'), L('Across 136 floating currencies, false alarms cluster during USD spikes. Single alarms invite inspection, not certainty.', 'Pada 136 mata uang mengambang, alarm palsu bergerombol saat dolar melonjak. Satu alarm adalah pemicu cek, bukan kepastian.')],
+    [L('Foundation study', 'Penelitian dasar'), `Alfarizi, M. F., &amp; Fadani, R. I. (2026). <cite>Deteksi Sinyal Out-of-Control pada Peramalan Nilai Tukar Melalui Pendekatan ARIMA-Control Chart</cite>. SNS XIV, Unpad.`]
+  ];
+
+  let labBody = '';
+  if (!d) {
+    labBody = `<p class="wait">${L('Loading model outputs…', 'Memuat output model…')}</p>`;
+  } else if (peg) {
+    labBody = `<div class="card method-lab__empty"><p>${L(`${d.code} uses a fixed (pegged) rate, so no time-series forecast or model parameters are estimated.`, `${d.code} memakai kurs tetap (pegged), sehingga tidak ada ramalan deret waktu maupun parameter model.`)}</p><button type="button" class="btn" data-code="IDR">${L('Inspect IDR models', 'Lihat model IDR')}</button></div>`;
+  } else {
+    const rec = d.recommended_model;
+    const mObj = d.models?.[id];
+    const dm = d.backtest?.cv_metrics?.[id === 'combined' ? rec : id];
+    const fc = mObj?.fc;
+    const k = fc?.lo95?.length ? fc.lo95.length - 1 : -1;
+    const dmText = d.backtest?.dm_beats_baseline
+      ? L('Beats RW (DM p < 0.05)', 'Unggul vs RW (DM p < 0,05)')
+      : L('Equivalent to RW', 'Setara RW');
+    const recTag = id === rec ? ` · ★ ${L('Recommended', 'Disarankan')}` : '';
+    const modelBar = `<div class="method-models" role="group" aria-label="${L('Select time-series model', 'Pilih model deret waktu')}">${ids.map((mid) => `<button type="button" class="btn method-mbtn${mid === id ? ' is-on' : ''}" data-method-model="${mid}" aria-pressed="${mid === id}">${SHORT_MODEL()[mid] ?? mid}${mid === rec ? ' ★' : ''}</button>`).join('')}</div>`;
+    const tabs = [
+      ['output', L('Parameters & checks', 'Parameter & uji')],
+      ['horizons', L('CV by horizon', 'CV per horizon')],
+      ['schedule', L('30d schedule', 'Jadwal 30 hari')]
+    ];
+    const tabBar = `<div class="seg" role="tablist" aria-label="${L('Model output tabs', 'Tab output model')}">${tabs.map(([t, label]) => `<button type="button" role="tab" data-method-tab="${t}" aria-pressed="${S.methodTab === t}" aria-selected="${S.methodTab === t}">${label}</button>`).join('')}</div>`;
+    const tabBody = S.methodTab === 'horizons'
+      ? modelHorizonsTable(d, id)
+      : S.methodTab === 'schedule'
+        ? modelScheduleTable(d, id)
+        : modelOutputTable(d, id);
+    const kpis = [
+      [L('1d MAPE', 'MAPE 1h'), has(mObj?.mape_1d) ? `${num(mObj.mape_1d, 3)}%` : has(d.models?.[rec]?.mape_1d) ? `${num(d.models[rec].mape_1d, 3)}%` : '–'],
+      [L('30d MAPE', 'MAPE 30h'), has(mObj?.mape_30d) ? `${num(mObj.mape_30d, 2)}%` : has(d.models?.[rec]?.mape_30d) ? `${num(d.models[rec].mape_30d, 2)}%` : '–'],
+      [L('1d MASE', 'MASE 1h'), has(mObj?.mase_1d) ? num(mObj.mase_1d, 3) : has(dm?.mase_1d) ? num(dm.mase_1d, 3) : '–'],
+      [L('95% Coverage', 'Cakupan 95%'), has(mObj?.cov_95) ? `${num(mObj.cov_95, 1)}%` : has(dm?.cov_95_avg) ? `${num(dm.cov_95_avg, 1)}%` : '–']
+    ];
+    labBody = `
+      ${modelBar}
+      <div class="method-lab__grid">
+        <section class="card method-card method-lab__output">
+          <div class="method-card__head">
+            <div>
+              <h3>${esc(MODELS()[id] ?? id)}${recTag}</h3>
+              <p class="method-spec">${esc(d.model?.label ?? '')}${has(d.model?.aic) ? ` · AIC ${num(d.model.aic, 1)}` : ''}${has(d.model?.bic) ? ` · BIC ${num(d.model.bic, 1)}` : ''} · ${dmText}</p>
+            </div>
+          </div>
+          <div class="method-kpis">${kpis.map(([a, b]) => `<div><span>${a}</span><strong>${b}</strong></div>`).join('')}</div>
+          <div class="row" style="margin:6px 0">${tabBar}</div>
+          <div class="method-table-wrap">${tabBody}</div>
+        </section>
+        <div class="method-lab__viz">
+          <section class="card method-card">
+            <div class="method-card__head">
+              <h3>${esc(d.code)} · ${esc(SHORT_MODEL()[id] ?? id)} ${L('30-day forecast', 'ramalan 30 hari')}</h3>
+              <p class="method-spec">${k >= 0 ? `${date(d.forecast.dates[k])}: <strong>${rate(fc.point[k])}</strong> (${rate(fc.lo95[k])} – ${rate(fc.hi95[k])})` : ''}</p>
+            </div>
+            <div id="method-plot" class="plot" style="min-height:195px"></div>
+          </section>
+          <section class="card method-card">
+            <div class="method-card__head">
+              <h3>${L('Global CV leaderboard', 'Papan skor CV global')}</h3>
+              <p class="method-spec">${cv ? L(`${cv.evaluated_active} floating currencies · ${S.cv.n_origins} origins · Click row to switch model`, `${cv.evaluated_active} mata uang mengambang · ${S.cv.n_origins} origin · Klik baris untuk ganti model`) : ''}</p>
+            </div>
+            <div class="method-table-wrap">${globalLeaderboardTable(id, rec)}</div>
+          </section>
+        </div>
+      </div>`;
+  }
+
+  $('method-body').innerHTML = `
+    <div class="method-lab">
+      <div class="method-lab__bar">
+        <div>
+          <h2>${L('Time-Series Model Output', 'Output Model Deret Waktu')}</h2>
+          <p class="note">${L('Pick any floating currency and model to inspect estimated parameters, diagnostics, rolling CV scores, and 30-day forecasts.', 'Pilih mata uang mengambang dan model untuk melihat parameter estimasi, uji diagnostik, skor rolling CV, dan ramalan 30 hari.')}</p>
+        </div>
+        ${pick('methodCode', curOpts, d && !peg ? d.code : 'IDR', L('Currency', 'Mata uang'))}
+      </div>
+      ${labBody}
+    </div>
+    <section class="method-notes">
+      <h3 class="method-notes__title">${L('Methodology specifications', 'Ringkasan metodologi')}</h3>
+      <div class="cols">${items.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}</div>
+    </section>`;
+
+  if (d && !peg && id && d.models?.[id]?.fc?.point?.length && $('method-plot')) {
+    const pastLen = Math.min(90, d.series.actual.length);
+    const past = d.series.actual.slice(-pastLen);
+    const dates = d.series.dates.slice(-pastLen).concat(d.forecast.dates);
+    const fc = d.models[id].fc;
+    const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(190, Math.min(250, Math.round(innerHeight * 0.24))) : 210;
+    rangePlot($('method-plot'), {
+      dates, past, fc, height: h, fmtDate: tickDate, fmt: rate, label: `${d.code} ${SHORT_MODEL()[id] ?? id}: ${L('30-day forecast', 'ramalan 30 hari')}`,
+      tip: (i) => { const idx = i - past.length; return idx < 0 ? `<strong>${date(dates[i])}</strong><br>${rate(past[i])}` : `<strong>${date(dates[i])}</strong><br>${L('Point', 'Titik')}: ${rate(fc.point[idx])}<br>95%: ${rate(fc.lo95[idx])} – ${rate(fc.hi95[idx])}`; }
+    });
+  }
 }
 
 /* ---------- Start and events ---------- */
@@ -476,6 +727,7 @@ function showPage(next, { push = true } = {}) {
     cover?.pause(true);
     globe?.pause(true);
     if (target === 'explorer') requestAnimationFrame(() => renderSheet());
+    else if (target === 'method') requestAnimationFrame(() => renderMethod());
     else if (target === 'compare') {
       if (!S.factors && !factorsLoading) {
         factorsLoading = true;
@@ -509,10 +761,14 @@ document.addEventListener('click', async (e) => {
       return;
     }
   }
+  const mRow = e.target.closest?.('tr[data-method-model]');
+  if (mRow) { S.model = mRow.dataset.methodModel; renderMethod(); renderSheet(); return; }
   const b = e.target.closest('button');
   if (!b) return;
   const D = b.dataset;
   if (D.sheetTab) { S.sheetTab = D.sheetTab; renderSheet(); $('sheet').querySelector(`[data-sheet-tab="${D.sheetTab}"]`)?.focus({ preventScroll: true }); }
+  else if (D.methodTab) { S.methodTab = D.methodTab; renderMethod(); $('method-body').querySelector(`[data-method-tab="${D.methodTab}"]`)?.focus({ preventScroll: true }); }
+  else if (D.methodModel) { S.model = D.methodModel; renderMethod(); renderSheet(); }
   else if (D.lang) { S.lang = D.lang; store('wcm-lang', S.lang); renderEverything(); }
   else if (b.id === 'theme') { const r = document.documentElement, light = r.dataset.theme !== 'light'; if (light) r.dataset.theme = 'light'; else delete r.dataset.theme; store('wcm-theme', light ? 'light' : 'dark'); renderChrome(); globe?.setTheme(); cover?.setTheme(); }
   else if (D.mode) { globe?.setLayerMode(D.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }
@@ -533,6 +789,7 @@ document.addEventListener('change', async (e) => {
   const k = e.target.dataset.pick, v = e.target.value;
   if (!k) return;
   if (k === 'add') { if (v) { S.compare.push(v); renderCompare(); } return; }
+  if (k === 'methodCode') { await select(v, { openExplorer: false, push: false }); renderMethod(); return; }
   if (k === 'base') {
     if (!await select(requestedCode, { base: v })) return;
   } else {

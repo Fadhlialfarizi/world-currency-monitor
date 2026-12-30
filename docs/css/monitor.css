@@ -289,24 +289,55 @@ tbody tr[data-code]:hover, tr.is-on { background: var(--soft); }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .compare-page .chips .btn { min-height: 34px; padding: 0 11px; font-size: 0.84rem; }
 
-/* ---------- Page 5: Methodology ---------- */
+/* ---------- Page 5: Methodology & Time-Series Model Workbench ---------- */
 .method-page {
-  padding: 14px 14px 12px;
-  justify-content: space-between;
+  padding: 12px 12px 12px;
   gap: 14px;
   overflow-y: auto;
 }
-#method-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 14px; }
-.cols { flex: 1 1 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: stretch; gap: 14px 16px; }
-.cols > div { padding: 16px 18px; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); }
-.cols h3 { font-size: 0.98rem; }
-.cols p { margin-top: 6px; font-size: 0.88rem; color: var(--mute); line-height: 1.5; }
-.foot { padding: 12px 0 4px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--mute); font-size: 0.88rem; }
-.foot a { min-height: 36px; display: inline-flex; align-items: center; }
+#method-body { display: flex; flex-direction: column; gap: 14px; }
+.method-lab { display: flex; flex-direction: column; gap: 10px; }
+.method-lab__bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 16px; }
+.method-lab__bar .note { margin-top: 3px; font-size: 0.86rem; }
+.method-models { display: flex; flex-wrap: wrap; gap: 6px; }
+.method-mbtn { min-height: 34px; padding: 0 11px; border-radius: 9px; font-size: 0.83rem; font-weight: 500; }
+.method-mbtn.is-on, .method-mbtn[aria-pressed='true'] { background: var(--on); border-color: var(--on); color: var(--on-ink); }
+.method-lab__grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 12px; align-items: start; }
+.method-lab__viz { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.method-lab__empty { padding: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.method-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.method-card__head h3 { font-size: 0.98rem; font-weight: 500; }
+.method-spec { margin-top: 2px; font-size: 0.78rem; color: var(--mute); line-height: 1.35; }
+.method-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.method-kpis > div { padding: 7px 10px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); }
+.method-kpis span { display: block; font-size: 0.72rem; color: var(--mute); text-transform: uppercase; letter-spacing: 0.04em; }
+.method-kpis strong { display: block; font-size: 1.04rem; font-weight: 500; margin-top: 1px; }
+.method-table-wrap { max-height: 390px; overflow: auto; }
+.method-table-wrap table { font-size: 0.82rem; }
+.method-table-wrap th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+.method-table-wrap th, .method-table-wrap td { padding: 5.5px 10px 5.5px 0; }
+.method-table-wrap tr[data-method-model] { cursor: pointer; }
+.method-table-wrap tr[data-method-model]:hover { background: var(--soft); }
+.method-table-wrap code { font: 500 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+.method-diags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.method-diags > div { padding: 6px 9px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.77rem; }
+.method-diags span { color: var(--mute); }
+.method-diags strong { font-weight: 500; text-align: right; white-space: nowrap; }
+.method-notes { display: flex; flex-direction: column; gap: 8px; }
+.method-notes__title { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mute); font-weight: 500; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 10px 12px; }
+.cols > div { padding: 11px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); }
+.cols h3 { font-size: 0.9rem; font-weight: 500; }
+.cols p { margin-top: 4px; font-size: 0.81rem; color: var(--mute); line-height: 1.42; }
+.foot { padding: 10px 0 2px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--mute); font-size: 0.84rem; margin-top: auto; }
+.foot a { min-height: 32px; display: inline-flex; align-items: center; }
 
 /* ---------- Responsive: Keep Pages Separate, Allow Scroll Inside Active Page ---------- */
 @media (max-width: 1120px) {
   .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1080px) {
+  .method-lab__grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 999.98px), (max-height: 619.98px) {
   main > section.page:not(.is-active) { display: none !important; }
@@ -340,6 +371,8 @@ tbody tr[data-code]:hover, tr.is-on { background: var(--soft); }
   :lang(en) .cover h1 span { max-width: 7.2em; }
   .cols { grid-template-columns: 1fr; }
   .kpis, .cols { gap: 10px; }
+  .method-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .method-diags { grid-template-columns: minmax(0, 1fr); }
   .btn--chat { padding: 0 11px; }
   .chat-panel { inset: 8px; top: 8px; right: 8px; bottom: 8px; left: 8px; width: auto; border-radius: 16px; }
 }
