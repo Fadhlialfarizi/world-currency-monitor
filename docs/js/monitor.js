@@ -111,14 +111,6 @@ function renderDay() {
   $('kpis').innerHTML = kpi.map(([a, b, c]) => `<div class="card"><span>${a}</span><strong>${b}</strong><span>${c}</span></div>`).join('');
   $('cover-date').textContent = L(`${m.total_currencies} currencies · ${o.length} alerts · ${date(m.history_end)}`, `${m.total_currencies} mata uang · ${o.length} sinyal · ${date(m.history_end)}`);
   const top = [...act].sort((a, b) => out(b) - out(a) || Math.abs(b.latest_z) - Math.abs(a.latest_z)).slice(0, 5);
-  const sig = top[0];
-  if ($('cover-flanks') && sig) {
-    $('cover-flanks').innerHTML = `
-      <div class="flank flank--tl"><span class="flank__label"><i class="flank__dot flank__dot--calm"></i>${L('Market Mood', 'Suasana Pasar')}</span><strong>${esc(mood)}</strong><span class="flank__meta">${L(`USD drives ${num(m.global_pc1_var_pct, 0)}%`, `Dolar mendorong ${num(m.global_pc1_var_pct, 0)}%`)}</span></div>
-      <a class="flank flank--tr" href="#${sig.code}"><span class="flank__label"><i class="flank__dot flank__dot--alert"></i>${L('Top Signal', 'Sinyal Utama')}</span><strong>${esc(sig.code)} <span class="${tone(sig.chg_1d_pct)}">${pct(sig.chg_1d_pct)}</span></strong><span class="flank__meta">${esc(currencyName(sig.code))} · ${num(Math.abs(sig.latest_z), 1)} ${L('SD', 'SB')}</span></a>
-      <div class="flank flank--bl"><span class="flank__label"><i class="flank__dot flank__dot--live"></i>${L('Live Coverage', 'Cakupan Aktif')}</span><strong>${m.total_currencies} ${L('currencies', 'mata uang')}</strong><span class="flank__meta">${act.length} ${L('floating', 'mengambang')} · ${m.pegged_currencies} ${L('fixed', 'tetap')}</span></div>
-      <div class="flank flank--br"><span class="flank__label"><i class="flank__dot flank__dot--model"></i>${L('1d Median Error', 'Galat 1 Hari')}</span><strong>${num(m.median_oos_mape_1d, 2)}%</strong><span class="flank__meta">30d ARIMA · GARCH-t</span></div>`;
-  }
   $('movers').innerHTML = `<h3>${L('Most unusual moves', 'Gerakan paling tidak biasa')}</h3><ul>${top.map((c) => `<li><button type="button" data-code="${c.code}"><span>${esc(currencyName(c.code))}</span><span class="${tone(c.chg_1d_pct)}">${pct(c.chg_1d_pct)}</span><span class="${out(c) ? '' : 'mute'}">${num(Math.abs(c.latest_z), 1)} ${L('SD', 'SB')}</span></button></li>`).join('')}</ul>
     <p class="note" style="margin-top:8px">${L('SD: how many of its own standard deviations the currency moved, after its model.', 'SB: berapa simpangan baku gerakannya menurut model mata uang itu sendiri.')}</p>`;
 }
