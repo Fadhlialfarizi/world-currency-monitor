@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#07070d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070b' stroke='%23d7a3d1' stroke-width='2.5'/%3E%3Cpath d='M42 16h10L24 40H14ZM39 28h10L21 52H11Z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link rel="preload" href="fonts/inter-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/monitor.css?v=8" />
+  <link rel="stylesheet" href="css/monitor.css?v=10" />
   <script>
     // before first paint, so the page never flashes the wrong theme
     try { if (localStorage.getItem('wcm-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* storage blocked: dark theme */ }
@@ -29,6 +29,10 @@
         <a href="#home" data-t="home" aria-current="page"></a><a href="#overview" data-t="overview"></a><a href="#explorer" data-t="explorer"></a><a href="#compare" data-t="compare"></a><a href="#method" data-t="method"></a>
       </nav>
       <div class="top__tools">
+        <button type="button" class="btn btn--chat" id="chat-toggle" aria-expanded="false" aria-controls="chat-panel">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2.5c.6 5.4 2.7 7.6 8.5 8.5-5.8.9-7.9 3.1-8.5 8.5-.6-5.4-2.7-7.6-8.5-8.5 5.8-.9 7.9-3.1 8.5-8.5Z"/></svg>
+          <span data-t="askAi"></span>
+        </button>
         <div class="seg" role="group" id="lang"><button type="button" data-lang="id">ID</button><button type="button" data-lang="en">EN</button></div>
         <button type="button" class="btn" id="theme"></button>
       </div>
@@ -92,7 +96,9 @@
     </section>
   </main>
 
+  <aside id="chat-panel" class="chat-panel card" role="dialog" aria-modal="false" aria-labelledby="chat-title" hidden></aside>
+
   <noscript><p class="wait">This page needs JavaScript to draw the charts.</p></noscript>
-  <script type="module" src="js/monitor.js?v=10"></script>
+  <script type="module" src="js/monitor.js?v=12"></script>
 </body>
 </html>

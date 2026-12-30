@@ -8,6 +8,7 @@ import {
 } from './data.js?v=13';
 import { createEditorialGlobe } from './globe.js?v=37';
 import { controlPlot, rangePlot, comparePlot, HUES } from './plots.js?v=1';
+import { createChatAssistant } from './chat.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
@@ -69,7 +70,8 @@ const WORDS = {
   title: () => L('Global Currency Pulse', 'Denyut Mata Uang Dunia'), intro: () => L('150 currencies against the US dollar, each compared with its own normal range every day.', '150 mata uang terhadap dolar AS. Tiap mata uang dibandingkan dengan rentang normalnya sendiri setiap hari.'),
   skip: () => L('Skip to the currency sheet', 'Langsung ke lembar mata uang'),
   map: () => L('World map of today\'s moves', 'Peta dunia gerakan hari ini'),
-  whole: () => L('Whole move', 'Gerakan total'), countryPart: () => L('Country part', 'Bagian negara'), loading: () => L('Loading…', 'Memuat…')
+  whole: () => L('Whole move', 'Gerakan total'), countryPart: () => L('Country part', 'Bagian negara'), loading: () => L('Loading…', 'Memuat…'),
+  askAi: () => L('Ask AI', 'Tanya AI')
 };
 const MODELS = () => ({
   combined: L('Weighted volatility models', 'Gabungan model volatilitas berbobot'), naive: L('Naive (last rate)', 'Naive (kurs terakhir)'), arima: 'ARIMA', garch: 'ARIMA + GARCH-t', gjr_garch: 'ARIMA + GJR-GARCH-t',
@@ -334,7 +336,7 @@ async function select(code, { openExplorer = false, push = true, base = requeste
   }
   if (openExplorer) showPage('explorer', { push: false });
   if (push) history.replaceState(null, '', '#' + code);
-  renderSheet(); renderPicked(); globe?.focusCurrency(code);
+  renderSheet(); renderPicked(); globe?.focusCurrency(code); chat?.sync();
   document.querySelectorAll('[data-row]').forEach((r) => r.classList.toggle('is-on', r.dataset.row === code));
   return true;
 }
@@ -407,7 +409,7 @@ function renderMethod() {
 }
 
 /* ---------- Start and events ---------- */
-let globe = null, cover = null, compareOn = false, factorsLoading = false;
+let globe = null, cover = null, chat = null, compareOn = false, factorsLoading = false;
 
 function ensureCover() {
   if (cover || !S.sum) return cover;
@@ -487,7 +489,7 @@ function showPage(next, { push = true } = {}) {
 }
 
 function renderEverything() {
-  renderChrome(); renderDay(); renderPicked(); renderSheet(); renderAll(); renderMethod(); globe?.relabel();
+  renderChrome(); renderDay(); renderPicked(); renderSheet(); renderAll(); renderMethod(); globe?.relabel(); chat?.sync();
   if (compareOn && S.page === 'compare') renderCompare();
 }
 
@@ -563,6 +565,34 @@ try {
   S.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   fetchAuditLog().then((a) => { S.audit = a; if (S.sheetTab === 'details') renderSheet(); });
   fetchCvSummary().then((c) => { S.cv = c; renderMethod(); });
+  chat = createChatAssistant({
+    getContext: () => ({
+      lang: S.lang, page: S.page, sum: S.sum, by: S.by, code: S.code, detail: S.display, raw: S.raw,
+      factors: S.factors, cv: S.cv, audit: S.audit,
+      loadDetail: fetchCurrencyDetail,
+      loadFactors: async () => (S.factors ??= await fetchGlobalFactors().catch(() => null)),
+      currencyName, place
+    }),
+    onAction: async (a) => {
+      if (a.type === 'page') showPage(a.page);
+      else if (a.type === 'explorer' && a.code) await select(a.code, { openExplorer: true });
+      else if (a.type === 'focus' && a.code) {
+        await select(a.code, { openExplorer: false });
+        showPage('overview');
+      } else if (a.type === 'sheet' && a.code) {
+        S.sheetTab = a.tab || 'control';
+        await select(a.code, { openExplorer: true });
+      } else if (a.type === 'compare' && a.codes?.length) {
+        S.compare = a.codes.filter((c) => S.by.has(c)).slice(0, 4);
+        if (!S.factors && !factorsLoading) {
+          factorsLoading = true;
+          S.factors = await fetchGlobalFactors().catch(() => null);
+        }
+        compareOn = true;
+        showPage('compare');
+      }
+    }
+  });
   showPage(initialPage, { push: false });
 } catch (err) {
   console.error(err);
