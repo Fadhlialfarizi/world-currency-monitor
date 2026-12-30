@@ -164,7 +164,7 @@ function drawControl(d) {
   if (!host) return;
   const n = d.series.dates.length, from = S.span ? Math.max(0, n - S.span) : 0, cut = (a) => a.slice(from), dates = cut(d.series.dates);
   const p1 = d.series.dates.indexOf(d.spc.phase1_fit_end ?? d.spc.phase1_end_date) - from;
-  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(190, Math.min(280, Math.round(innerHeight * 0.31))) : 260;
+  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(190, Math.min(420, Math.round(innerHeight * 0.38))) : 260;
   const shared = { dates, fmtDate: tickDate, fmt: (v) => num(v, Math.abs(v) % 1 ? 1 : 0), height: h, split: p1, splitLabel: L('Monitoring starts', 'Mulai dipantau'), label: `${currencyName(d.code)}: ${CHARTS().find(([k]) => k === S.chart)[1]}` };
   if (S.chart === 'vol') { // no limits here, so a plain line
     const v = cut(d.series.sigma_pct);
@@ -185,7 +185,7 @@ function bandsOf(d, id) {
 function drawRange(d) {
   const host = $('range');
   if (!host) return;
-  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(200, Math.min(310, Math.round(innerHeight * 0.36))) : 280;
+  const h = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(200, Math.min(460, Math.round(innerHeight * 0.44))) : 280;
   const id = activeModel(d), fc = bandsOf(d, id), past = d.series.actual.slice(-(S.span || 523)), dates = d.series.dates.slice(-past.length).concat(d.forecast.dates);
   rangePlot(host, {
     dates, past, fc, height: h, fmtDate: tickDate, fmt: rate, label: `${currencyName(d.code)}: ${L('rate and 30-day range', 'kurs dan rentang 30 hari')}`,
@@ -362,7 +362,8 @@ async function renderCompare() {
       ${S.compare.length < 4 ? pick('add', [['', L('Add a currency', 'Tambah mata uang')], ...S.sum.currencies.filter((c) => !S.compare.includes(c.code)).map((c) => [c.code, `${c.code} ${currencyName(c.code)}`]).sort()], '', '') : ''}</div>
     <div id="cmp" class="plot"></div>
     ${blocs.length ? `<h3>${L('Currencies that move together', 'Mata uang yang bergerak bersama')}</h3><div class="chips">${blocs.map((b) => `<button type="button" class="btn" data-bloc="${b.anchors.slice(0, 4).join()}">${b.anchors.slice(0, 4).join(', ')} <span class="mute">${b.size > b.anchors.slice(0, 4).length ? `${L(`and ${b.size - Math.min(4, b.anchors.length)} more`, `dan ${b.size - Math.min(4, b.anchors.length)} lainnya`)} · ` : ''}r ${num(b.avg_correlation, 2)}</span></button>`).join('')}</div>` : ''}`;
-  comparePlot($('cmp'), { dates, series, fmtDate: tickDate, fmt: (v) => num(v, 0), label: `${L('Compare currencies', 'Bandingkan mata uang')}: ${S.compare.join(', ')}`, tip: (i) => `<strong>${date(dates[i])}</strong>${series.map((s) => `<br>${s.code} ${num(s.values[i], 1)}`).join('')}` });
+  const cmpH = innerWidth >= 1000 && innerHeight >= 620 ? Math.max(260, Math.min(520, Math.round(innerHeight * 0.46))) : 300;
+  comparePlot($('cmp'), { dates, series, height: cmpH, fmtDate: tickDate, fmt: (v) => num(v, 0), label: `${L('Compare currencies', 'Bandingkan mata uang')}: ${S.compare.join(', ')}`, tip: (i) => `<strong>${date(dates[i])}</strong>${series.map((s) => `<br>${s.code} ${num(s.values[i], 1)}`).join('')}` });
 }
 
 /* ---------- All currencies ---------- */
