@@ -55,14 +55,16 @@ label.note { min-width: 0; max-width: 100%; }
 
 /* ---------- Shared Top Navigation Bar ---------- */
 .top { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--rule); flex: none; }
-.top__in { width: 100%; max-width: none; margin: 0; padding: 7px 14px; display: flex; align-items: center; gap: 10px 20px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 500; font-size: 1.02rem; text-decoration: none; white-space: nowrap; }
+.top__in { width: 100%; max-width: none; margin: 0; padding: 7px 14px; display: flex; align-items: center; gap: 8px 14px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 500; font-size: 1.02rem; text-decoration: none; white-space: nowrap; flex-shrink: 0; }
 .brand svg { width: 19px; height: 21px; fill: currentColor; }
-.pages { display: flex; gap: 4px; margin: 0 auto; }
-.pages a { min-height: 38px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 19px; color: var(--mute); text-decoration: none; font-size: 0.92rem; transition: color 160ms ease, background-color 160ms ease; }
+.pages { display: flex; align-items: center; gap: 2px; margin: 0 auto; min-width: 0; }
+.pages a { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 18px; color: var(--mute); text-decoration: none; font-size: 0.9rem; white-space: nowrap; transition: color 160ms ease, background-color 160ms ease; }
 .pages a:hover { color: var(--ink); }
 .pages a[aria-current] { background: var(--on); color: var(--on-ink); }
-.top__tools { display: flex; gap: 8px; }
+.top__tools { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+.top__tools .seg { flex-wrap: nowrap; flex-shrink: 0; }
+.top__tools .btn, .top__tools .seg button { white-space: nowrap; flex-shrink: 0; height: 38px; min-height: 38px; }
 
 /* ---------- Strict Multi-Page Shell (Zero Cross-Section Scroll) ---------- */
 main { max-width: none; width: 100%; margin: 0; padding: 0; }
@@ -358,7 +360,7 @@ tbody tr[data-code]:hover, tr.is-on { background: var(--soft); }
   .movers button { min-height: 32px; }
   .kpis > div { padding: 8px 14px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .cover { min-height: calc(100svh - 102px); margin: 0; padding-top: clamp(24px, 5svh, 56px); padding-bottom: 16px; }
   .top__in { flex-wrap: wrap; }
   .top__tools { margin-left: auto; }
